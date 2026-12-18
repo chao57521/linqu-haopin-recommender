@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>临朐好品推荐官 | 山东临朐特产精选</title>
   <meta name="description" content="临朐好品推荐官，精选临朐山楂条、板栗仁等地方好物，支持微信支付、支付宝与物流查询。">
+  <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
@@ -112,10 +113,11 @@
         </div>
         <div style="margin:18px 0 10px;font-weight:700">选择支付方式</div>
         <div class="payment-options">
-          <label class="payment-option"><input type="radio" name="payment_method" value="wechat" checked><span>微信支付（扫码）</span></label>
+          <label class="payment-option"><input type="radio" name="payment_method" value="wechat_qr" checked><span>微信收款码（推荐 · 扫码付款）</span></label>
+          <label class="payment-option"><input type="radio" name="payment_method" value="wechat"><span>微信支付（商户扫码）</span></label>
           <label class="payment-option"><input type="radio" name="payment_method" value="alipay"><span>支付宝（手机网站支付）</span></label>
         </div>
-        <div class="notice" id="paymentNotice" style="margin:14px 0">未配置商户参数时自动进入演示支付，配置后即切换真实收款。</div>
+        <div class="notice" id="paymentNotice" style="margin:14px 0">使用微信收款码付款后，请在支付窗口点击“我已完成付款”，商家在微信确认收款后订单自动生效。</div>
         <button class="btn btn-primary" type="submit" style="width:100%">提交订单并支付</button>
       </form>
     </div>

@@ -2,21 +2,15 @@
 
 const fs = require('fs');
 const path = require('path');
-const Database = require('better-sqlite3');
 const bcrypt = require('bcryptjs');
+const { openDatabase } = require('./sqlite-compat');
 
 const rootDir = path.join(__dirname, '..');
 const dbPath = path.isAbsolute(process.env.DB_PATH || '')
   ? process.env.DB_PATH
   : path.join(rootDir, process.env.DB_PATH || './data/shop.db');
 
-fs.mkdirSync(path.dirname(dbPath), { recursive: true });
-
-const db = new Database(dbPath);
-db.pragma('journal_mode = WAL');
-db.pragma('foreign_keys = ON');
-
-db.exec(`
+const SCHEMA = `
 CREATE TABLE IF NOT EXISTS admins (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   username TEXT UNIQUE NOT NULL,
@@ -57,8 +51,8 @@ CREATE TABLE IF NOT EXISTS orders (
   shipping_fee_cents INTEGER NOT NULL DEFAULT 0,
   total_cents INTEGER NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending_payment'
-    CHECK(status IN ('pending_payment', 'paid', 'shipped', 'completed', 'cancelled')),
-  payment_method TEXT NOT NULL CHECK(payment_method IN ('wechat', 'alipay', 'demo')),
+    CHECK(status IN ('pending_payment', 'awaiting_confirmation', 'paid', 'shipped', 'completed', 'cancelled')),
+  payment_method TEXT NOT NULL CHECK(payment_method IN ('wechat', 'wechat_qr', 'alipay', 'demo')),
   payment_status TEXT NOT NULL DEFAULT 'unpaid'
     CHECK(payment_status IN ('unpaid', 'paid', 'refunded')),
   paid_at TEXT,
@@ -101,7 +95,7 @@ CREATE TABLE IF NOT EXISTS shipments (
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
 CREATE INDEX IF NOT EXISTS idx_orders_phone ON orders(phone);
 CREATE INDEX IF NOT EXISTS idx_products_status ON products(status);
-`);
+`;
 
 const seedProducts = [
   {
@@ -138,7 +132,65 @@ const seedProducts = [
   }
 ];
 
+let instance = null;
+
+// 老数据库升级：orders 表 CHECK 约束新增 wechat_qr / awaiting_confirmation。
+// sql.js 不支持 ALTER CHECK，采用重建表并迁移数据的方式；外键在兼容层默认关闭，安全。
+function migrateOrders(db) {
+  const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'orders'").get();
+  if (!row || !row.sql) return;
+  if (row.sql.includes('wechat_qr') && row.sql.includes('awaiting_confirmation')) return;
+  console.log('[migrate] 升级 orders 表以支持个人收款码');
+  db.exec(`
+    CREATE TABLE orders_new (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      order_no TEXT UNIQUE NOT NULL,
+      customer_name TEXT NOT NULL,
+      phone TEXT NOT NULL,
+      province TEXT NOT NULL DEFAULT '',
+      city TEXT NOT NULL DEFAULT '',
+      district TEXT NOT NULL DEFAULT '',
+      address TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      subtotal_cents INTEGER NOT NULL,
+      shipping_fee_cents INTEGER NOT NULL DEFAULT 0,
+      total_cents INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending_payment'
+        CHECK(status IN ('pending_payment', 'awaiting_confirmation', 'paid', 'shipped', 'completed', 'cancelled')),
+      payment_method TEXT NOT NULL CHECK(payment_method IN ('wechat', 'wechat_qr', 'alipay', 'demo')),
+      payment_status TEXT NOT NULL DEFAULT 'unpaid'
+        CHECK(payment_status IN ('unpaid', 'paid', 'refunded')),
+      paid_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    INSERT INTO orders_new SELECT * FROM orders;
+    DROP TABLE orders;
+    ALTER TABLE orders_new RENAME TO orders;
+    CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
+    CREATE INDEX IF NOT EXISTS idx_orders_phone ON orders(phone);
+  `);
+  db.persist();
+}
+
+async function initDb() {
+  if (instance) return instance;
+  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+  const db = await openDatabase(dbPath);
+  db.exec(SCHEMA);
+  migrateOrders(db);
+  db.persist();
+  instance = db;
+  return db;
+}
+
+function getDb() {
+  if (!instance) throw new Error('数据库尚未初始化，请先调用 initDb()');
+  return instance;
+}
+
 function seed() {
+  const db = getDb();
   const productCount = db.prepare('SELECT COUNT(*) AS count FROM products').get().count;
   if (productCount === 0) {
     const insert = db.prepare(`
@@ -162,6 +214,16 @@ function seed() {
       bcrypt.hashSync(password, 10)
     );
   }
+  db.persist();
 }
 
-module.exports = { db, seed, dbPath, rootDir };
+// 兼容旧引用：db 是一个惰性代理，方法调用时自动转发到已初始化的实例。
+const db = new Proxy({}, {
+  get(_target, prop) {
+    if (!instance) throw new Error('数据库尚未初始化，请先调用 initDb()');
+    const value = instance[prop];
+    return typeof value === 'function' ? value.bind(instance) : value;
+  }
+});
+
+module.exports = { db, initDb, getDb, seed, dbPath, rootDir };

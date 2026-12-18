@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>后台管理 - 临朐好品推荐官</title>
+  <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
@@ -54,14 +55,45 @@
           <label class="field">商品标识 slug<input name="slug" required placeholder="例如 shanzhatiao"></label>
           <label class="field">商品名称<input name="name" required></label>
           <label class="field full">一句话卖点<input name="subtitle"></label>
-          <label class="field full">商品详情<textarea name="description" rows="4"></textarea></label>
+          <label class="field full">商品详情（富文本）
+            <div class="editor-toolbar" id="editorToolbar">
+              <button type="button" data-cmd="bold" title="加粗"><b>B</b></button>
+              <button type="button" data-cmd="italic" title="斜体"><i>I</i></button>
+              <button type="button" data-cmd="underline" title="下划线"><u>U</u></button>
+              <span class="editor-sep"></span>
+              <button type="button" data-cmd="h2" title="大标题">H2</button>
+              <button type="button" data-cmd="h3" title="小标题">H3</button>
+              <button type="button" data-cmd="p" title="正文">正文</button>
+              <span class="editor-sep"></span>
+              <button type="button" data-cmd="insertUnorderedList" title="无序列表">• 列表</button>
+              <button type="button" data-cmd="insertOrderedList" title="有序列表">1. 列表</button>
+              <button type="button" data-cmd="blockquote" title="引用">引用</button>
+              <span class="editor-sep"></span>
+              <button type="button" data-cmd="createLink" title="插入链接">链接</button>
+              <button type="button" data-cmd="insertImage" title="插入图片">插图</button>
+              <button type="button" data-cmd="removeFormat" title="清除格式">清除格式</button>
+            </div>
+            <div class="editor-content" id="editorContent" contenteditable="true" data-placeholder="写商品的故事、产地、工艺、吃法……支持图文混排"></div>
+            <input type="hidden" name="description">
+            <input type="file" id="editorImageFile" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+          </label>
           <label class="field">售价（分）<input name="price_cents" type="number" min="0" required></label>
           <label class="field">划线价（分）<input name="original_price_cents" type="number" min="0"></label>
           <label class="field">库存<input name="stock" type="number" min="0" required></label>
           <label class="field">分类<input name="category"></label>
           <label class="field">净含量（克）<input name="weight_g" type="number" min="0"></label>
           <label class="field">产地<input name="origin"></label>
-          <label class="field full">图片路径<input name="image_url" placeholder="/images/hawthorn-strips.svg"></label>
+          <label class="field full">商品主图
+            <div class="image-upload-row">
+              <img id="imagePreview" class="image-preview" src="" alt="主图预览">
+              <div class="image-upload-actions">
+                <input type="file" id="imageFile" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+                <button type="button" class="btn btn-ghost btn-small" id="uploadImageButton">选择图片上传</button>
+                <input name="image_url" id="imageUrlInput" placeholder="上传后自动填入，也可手动填 /images/xxx.svg">
+                <span class="small muted">支持 JPG / PNG / WebP / GIF，最大 5MB</span>
+              </div>
+            </div>
+          </label>
           <label class="field full">标签（英文逗号分隔）<input name="badges" placeholder="临朐本地山楂,无人工色素"></label>
           <label class="field">状态<select name="status"><option value="on">上架</option><option value="off">下架</option></select></label>
         </div>

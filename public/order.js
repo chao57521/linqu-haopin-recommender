@@ -21,6 +21,7 @@ function escapeHtml(value) {
 function statusLabel(status) {
   return {
     pending_payment: '待支付',
+    awaiting_confirmation: '待商家核销',
     paid: '已支付，待发货',
     shipped: '已发货',
     completed: '已完成',

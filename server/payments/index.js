@@ -16,6 +16,18 @@ function useDemo() {
 }
 
 async function createPayment(order, method) {
+  // 个人收款码不依赖商户配置，始终可用，优先于演示支付分支
+  if (method === 'wechat_qr' || order.payment_method === 'wechat_qr') {
+    return {
+      mode: 'wechat_qr',
+      provider: 'wechat_qr',
+      qrImage: '/images/wechat-qr-code.jpg',
+      orderNo: order.order_no,
+      amountCents: order.total_cents,
+      message: '请使用微信扫描收款码付款，付款后点击“我已完成付款”，商家确认后订单生效'
+    };
+  }
+
   if (method === 'demo' || useDemo()) {
     return {
       mode: 'demo',

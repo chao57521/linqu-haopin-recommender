@@ -7,6 +7,7 @@ const auth = require('../auth');
 const orders = require('../orders');
 const payments = require('../payments');
 const logistics = require('../logistics');
+const upload = require('../upload');
 
 const router = express.Router();
 
@@ -96,6 +97,17 @@ router.post('/pay/demo/confirm', (req, res, next) => {
   }
 });
 
+router.post('/pay/qr/claim', (req, res, next) => {
+  try {
+    const { orderNo, phone } = req.body || {};
+    const order = verifyOrderPhone(orders.getOrderByNo(orderNo), phone);
+    const result = orders.claimQrPayment(order.order_no);
+    res.json({ order: result.order, alreadyClaimed: Boolean(result.alreadyClaimed || result.alreadyPaid) });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.post('/pay/wechat/notify', asyncRoute(async (req, res) => {
   try {
     const event = payments.parseNotify('wechat', req);
@@ -171,6 +183,15 @@ router.get('/admin/dashboard', auth.requireAdmin, (req, res) => {
   res.json({ stats: orders.dashboardStats() });
 });
 
+router.post('/admin/upload', auth.requireAdmin, upload.parse, (req, res, next) => {
+  try {
+    const url = upload.saveUpload(req.file);
+    res.status(201).json({ url, filename: url.split('/').pop() });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.get('/admin/products', auth.requireAdmin, (req, res) => {
   res.json({ products: orders.listProducts(false) });
 });
@@ -203,6 +224,16 @@ router.delete('/admin/products/:id', auth.requireAdmin, (req, res, next) => {
 
 router.get('/admin/orders', auth.requireAdmin, (req, res) => {
   res.json({ orders: orders.listOrders() });
+});
+
+router.post('/admin/orders/:orderNo/confirm', auth.requireAdmin, (req, res, next) => {
+  try {
+    const { note } = req.body || {};
+    const result = orders.confirmQrPayment(req.params.orderNo, note);
+    res.json({ order: result.order, alreadyPaid: Boolean(result.alreadyPaid) });
+  } catch (error) {
+    next(error);
+  }
 });
 
 router.post('/admin/orders/:orderNo/ship', auth.requireAdmin, (req, res, next) => {

@@ -36,6 +36,12 @@ function escapeHtml(value) {
     .replace(/'/g, '&#39;');
 }
 
+function renderDescription(description) {
+  const html = String(description || '');
+  if (!/<[a-zA-Z/][^>]*>/.test(html)) return `<p>${escapeHtml(html)}</p>`;
+  return html;
+}
+
 function toast(message) {
   const node = document.createElement('div');
   node.className = 'notice';
@@ -179,7 +185,7 @@ function showProductDetail(slug) {
       <div class="badges" style="margin-top:12px">
         ${(product.badges || []).map((badge) => `<span class="badge">${escapeHtml(badge)}</span>`).join('')}
       </div>
-      <p class="muted">${escapeHtml(product.description)}</p>
+      <div class="rich-content">${renderDescription(product.description)}</div>
       <p class="small muted">产地：${escapeHtml(product.origin)} · 净含量：${Number(product.weight_g)}克 · 库存：${Number(product.stock)}份</p>
       <button class="btn btn-primary" data-add-detail="${Number(product.id)}" type="button" style="width:100%;margin-top:10px">加入购物车</button>
     </div>
@@ -219,6 +225,43 @@ function startPolling(orderNo, phone) {
 }
 
 function showPaymentResult(result, order, phone) {
+  if (result.mode === 'wechat_qr') {
+    $('#payModalTitle').textContent = '微信收款码付款';
+    $('#payModalBody').innerHTML = `
+      <div class="qr-pay-wrap">
+        <div class="notice">请截图保存下方收款码，用微信扫一扫付款 <strong>${money(order.total_cents)}</strong></div>
+        <img class="qr-pay-image" src="${escapeHtml(result.qrImage)}" alt="微信收款码">
+        <div class="small muted">订单号：${escapeHtml(order.order_no)}</div>
+        <div class="order-line"><span>应付金额</span><strong>${money(order.total_cents)}</strong></div>
+        <button class="btn btn-primary" id="qrClaimButton" type="button" style="width:100%;margin-top:12px">我已完成付款</button>
+        <div class="small muted" id="qrClaimHint" style="margin-top:10px;text-align:center">付款后点击上方按钮，商家核销后自动跳转订单页</div>
+      </div>
+    `;
+    openModal('#payModal');
+    const claim = async () => {
+      const button = $('#qrClaimButton');
+      button.disabled = true;
+      button.textContent = '提交中…';
+      try {
+        const response = await fetch('/api/pay/qr/claim', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ orderNo: order.order_no, phone })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || '提交失败');
+        $('#qrClaimHint').textContent = '已提交付款信息，等待商家确认收款…';
+        button.textContent = '已提交，等待确认';
+        startPolling(order.order_no, phone);
+      } catch (error) {
+        toast(error.message);
+        button.disabled = false;
+        button.textContent = '我已完成付款';
+      }
+    };
+    $('#qrClaimButton').addEventListener('click', claim);
+    return;
+  }
   if (result.mode === 'qr') {
     $('#payModalTitle').textContent = '微信扫码支付';
     $('#payModalBody').innerHTML = `

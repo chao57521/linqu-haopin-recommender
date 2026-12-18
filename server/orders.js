@@ -2,6 +2,7 @@
 
 const crypto = require('crypto');
 const { db } = require('./db');
+const { sanitizeHtml } = require('./sanitize');
 
 function fail(message, statusCode = 400) {
   const error = new Error(message);
@@ -47,7 +48,7 @@ function saveProduct(input) {
     slug: String(input.slug || '').trim(),
     name: String(input.name || '').trim(),
     subtitle: String(input.subtitle || '').trim(),
-    description: String(input.description || '').trim(),
+    description: sanitizeHtml(input.description),
     price_cents: Number(input.price_cents),
     original_price_cents: Number(input.original_price_cents || 0),
     stock: Number(input.stock),
@@ -121,9 +122,9 @@ function createOrder(payload) {
   const name = String(payload.customer_name || '').trim();
   const phone = String(payload.phone || '').trim();
   const address = String(payload.address || '').trim();
-  const method = ['wechat', 'alipay', 'demo'].includes(payload.payment_method)
+  const method = ['wechat', 'wechat_qr', 'alipay', 'demo'].includes(payload.payment_method)
     ? payload.payment_method
-    : 'demo';
+    : 'wechat_qr';
 
   if (!name) throw fail('请填写收货人姓名');
   if (!/^1[3-9]\d{9}$/.test(phone)) throw fail('请填写正确的手机号');
@@ -223,6 +224,38 @@ function markOrderPaid(orderNo, provider, transactionId = '', payload = {}) {
   return update();
 }
 
+// 个人收款码：用户扫码付款后声明已付款，订单进入待核销状态（此时尚未确认收款）
+function claimQrPayment(orderNo) {
+  const order = db.prepare('SELECT * FROM orders WHERE order_no = ?').get(orderNo);
+  if (!order) throw fail('订单不存在', 404);
+  if (order.payment_method !== 'wechat_qr') throw fail('该订单不是收款码支付');
+  if (order.payment_status === 'paid') return { alreadyPaid: true, order: getOrderByNo(orderNo) };
+  if (order.status === 'awaiting_confirmation') return { alreadyClaimed: true, order: getOrderByNo(orderNo) };
+  if (order.status === 'cancelled') throw fail('订单已取消，请重新下单');
+
+  db.prepare("UPDATE orders SET status = 'awaiting_confirmation', updated_at = datetime('now') WHERE id = ?")
+    .run(order.id);
+  db.prepare(`
+    INSERT OR IGNORE INTO payment_events (order_id, provider, event_id, event_type, payload_json)
+    VALUES (?, 'wechat_qr', ?, 'claimed', ?)
+  `).run(order.id, `claim-${orderNo}`, JSON.stringify({ at: new Date().toISOString() }));
+  return { alreadyClaimed: false, order: getOrderByNo(orderNo) };
+}
+
+// 后台核销：商家在微信确认收到款项后，手动确认收款，订单转为已支付
+function confirmQrPayment(orderNo, note = '') {
+  const order = db.prepare('SELECT * FROM orders WHERE order_no = ?').get(orderNo);
+  if (!order) throw fail('订单不存在', 404);
+  if (order.payment_method !== 'wechat_qr') throw fail('该订单不是收款码支付');
+  if (order.payment_status === 'paid') return { alreadyPaid: true, order: getOrderByNo(orderNo) };
+
+  const result = markOrderPaid(orderNo, 'wechat_qr', `manual-${orderNo}`, {
+    mode: 'wechat_qr',
+    note: String(note || '').trim()
+  });
+  return result;
+}
+
 function shipOrder(orderNo, company, trackingNo) {
   const order = db.prepare('SELECT * FROM orders WHERE order_no = ?').get(orderNo);
   if (!order) throw fail('订单不存在', 404);
@@ -302,6 +335,8 @@ module.exports = {
   getOrderByNo,
   createOrder,
   markOrderPaid,
+  claimQrPayment,
+  confirmQrPayment,
   shipOrder,
   saveTracking,
   listOrders,

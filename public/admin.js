@@ -35,6 +35,19 @@ async function api(path, options = {}) {
   return data;
 }
 
+async function uploadImage(file) {
+  const form = new FormData();
+  form.append('image', file);
+  const response = await fetch('/api/admin/upload', {
+    method: 'POST',
+    credentials: 'same-origin',
+    body: form
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || '图片上传失败');
+  return data.url;
+}
+
 function toast(message) {
   const node = document.createElement('div');
   node.className = 'notice';
@@ -123,6 +136,7 @@ async function loadOrders() {
     const data = await api('/api/admin/orders');
     const statusText = {
       pending_payment: '待支付',
+      awaiting_confirmation: '待核销',
       paid: '待发货',
       shipped: '已发货',
       completed: '已完成',
@@ -137,10 +151,11 @@ async function loadOrders() {
               <td><strong>${escapeHtml(order.order_no)}</strong><div class="small muted">${escapeHtml(order.created_at)}</div></td>
               <td>${escapeHtml(order.customer_name)}<div class="small muted">${escapeHtml(order.phone)}</div></td>
               <td>${money(order.total_cents)}</td>
-              <td>${order.payment_status === 'paid' ? '已支付' : '未支付'}<div class="small muted">${escapeHtml(order.payment_method)}</div></td>
+              <td>${order.payment_status === 'paid' ? '已支付' : (order.status === 'awaiting_confirmation' ? '待核销' : '未支付')}<div class="small muted">${escapeHtml(order.payment_method === 'wechat_qr' ? '微信收款码' : order.payment_method)}</div></td>
               <td><span class="status-pill ${escapeHtml(order.status)}">${statusText[order.status] || order.status}</span></td>
               <td><div class="table-actions">
                 <button class="btn btn-ghost btn-small" data-order-detail="${escapeHtml(order.order_no)}" type="button">详情</button>
+                ${order.payment_method === 'wechat_qr' && order.payment_status !== 'paid' ? `<button class="btn btn-primary btn-small" data-confirm="${escapeHtml(order.order_no)}" type="button">确认收款</button>` : ''}
                 ${order.payment_status === 'paid' ? `<button class="btn btn-primary btn-small" data-ship="${escapeHtml(order.order_no)}" type="button">${order.shipment ? '修改物流' : '发货'}</button>` : ''}
               </div></td>
             </tr>
@@ -166,18 +181,85 @@ async function openProductForm(id) {
           form.elements[key].value = key === 'badges' ? product.badges.join(',') : product[key];
         }
       });
+      $('#editorContent').innerHTML = product.description || '';
+      $('#imagePreview').src = product.image_url || '/images/logo.svg';
     } else {
       form.elements.image_url.value = '/images/';
       form.elements.category.value = '临朐特产';
       form.elements.origin.value = '山东潍坊临朐';
       form.elements.price_cents.value = '990';
       form.elements.stock.value = '50';
+      $('#editorContent').innerHTML = '<p>在这里介绍商品的故事、产地与工艺……</p>';
+      $('#imagePreview').src = '/images/logo.svg';
     }
     $('#productModalTitle').textContent = product ? '编辑商品' : '新增商品';
     openModal('productModal');
   } catch (error) {
     toast(error.message);
   }
+}
+
+function initEditor() {
+  const editor = $('#editorContent');
+  const toolbar = $('#editorToolbar');
+  if (!editor || !toolbar) return;
+
+  toolbar.addEventListener('mousedown', (event) => {
+    if (event.target.closest('button')) event.preventDefault();
+  });
+
+  toolbar.addEventListener('click', async (event) => {
+    const button = event.target.closest('button[data-cmd]');
+    if (!button) return;
+    event.preventDefault();
+    editor.focus();
+    const cmd = button.dataset.cmd;
+
+    if (cmd === 'insertImage') {
+      $('#editorImageFile').click();
+      return;
+    }
+    if (cmd === 'createLink') {
+      const url = window.prompt('输入链接地址（https://...）');
+      if (url) document.execCommand('createLink', false, url);
+      return;
+    }
+    if (['h2', 'h3', 'p', 'blockquote'].includes(cmd)) {
+      document.execCommand('formatBlock', false, `<${cmd}>`);
+      return;
+    }
+    document.execCommand(cmd, false, null);
+  });
+
+  $('#editorImageFile').addEventListener('change', async (event) => {
+    const file = event.target.files[0];
+    if (!file) return;
+    try {
+      toast('正在上传图片…');
+      const url = await uploadImage(file);
+      document.execCommand('insertImage', false, url);
+      toast('图片已插入详情');
+    } catch (error) {
+      toast(error.message);
+    }
+    event.target.value = '';
+  });
+
+  $('#uploadImageButton').addEventListener('click', () => $('#imageFile').click());
+  $('#imageFile').addEventListener('change', async (event) => {
+    const file = event.target.files[0];
+    if (!file) return;
+    try {
+      toast('正在上传主图…');
+      const url = await uploadImage(file);
+      $('#imageUrlInput').value = url;
+      $('#imagePreview').src = url;
+      toast('主图已上传，保存商品后生效');
+    } catch (error) {
+      toast(error.message);
+    }
+    event.target.value = '';
+  });
 }
 
 function showOrderDetail(order) {
@@ -231,6 +313,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     button.addEventListener('click', () => switchTab(button.dataset.tab));
   });
 
+  initEditor();
   $('#addProductButton').addEventListener('click', () => openProductForm());
 
   $('#adminContent').addEventListener('click', async (event) => {
@@ -238,6 +321,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const toggle = event.target.closest('[data-toggle]');
     const remove = event.target.closest('[data-delete]');
     const ship = event.target.closest('[data-ship]');
+    const confirm = event.target.closest('[data-confirm]');
     const detail = event.target.closest('[data-order-detail]');
 
     if (edit) openProductForm(edit.dataset.edit);
@@ -258,6 +342,20 @@ document.addEventListener('DOMContentLoaded', async () => {
       try {
         await api(`/api/admin/products/${remove.dataset.delete}`, { method: 'DELETE' });
         await loadProducts();
+      } catch (error) {
+        toast(error.message);
+      }
+    }
+
+    if (confirm) {
+      if (!window.confirm('请确认已在微信中收到该订单的款项，确认后订单将生效并进入待发货。')) return;
+      try {
+        await api(`/api/admin/orders/${encodeURIComponent(confirm.dataset.confirm)}/confirm`, {
+          method: 'POST',
+          body: JSON.stringify({ note: '后台人工核销' })
+        });
+        await loadOrders();
+        toast('收款已确认，订单已生效');
       } catch (error) {
         toast(error.message);
       }
@@ -286,6 +384,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       .split(',')
       .map((item) => item.trim())
       .filter(Boolean);
+    values.description = $('#editorContent').innerHTML;
     const id = values.id;
     delete values.id;
     try {

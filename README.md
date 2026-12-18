@@ -6,14 +6,17 @@
 
 - 前台商城：首页、商品列表、商品详情、购物车、结算、订单查询、订单详情。
 - 后台管理：登录、经营概览、商品增删改查与上/下架、订单列表、发货录入、订单详情。
+- 商品图片上传：后台选择本地图片直接上传，自动生成 URL 并预览主图；详情正文也可插图。
+- 富文本详情：后台可视化编辑器支持标题、加粗、列表、引用、链接与插图；服务端白名单过滤，防止脚本注入。
 - 商品预置：首次启动自动写入两款临朐特产，包含价格、库存、产地、卖点标签和本地插画。
 - 订单链路：下单锁定库存、8 元运费满 99 元包邮、30 分钟未支付自动取消并归还库存。
 - 支付：
+  - 微信收款码（默认）：内置个人收款码图片，用户扫码付款后声明已付款，商家在后台核销确认，订单才生效。无需商户号即可使用，适合个人/小店起步。
   - 微信支付 V3 Native 扫码下单，回调验签与 AES-256-GCM 解密。
   - 支付宝手机网站支付，RSA2 签名与异步通知验签。
   - `PAYMENT_MODE=auto/demo/live` 三种模式，未配置商户参数时自动进入演示支付。
 - 物流：后台录入快递公司与运单号；配置快递100 密钥后，前台订单页可查询实时轨迹。
-- 数据持久化：SQLite 单文件数据库，适合单机、VPS、Docker 与带持久卷的 PaaS。
+- 数据持久化：SQLite 单文件数据库，通过 sql.js（纯 WASM）读写，无需原生编译，适合单机、VPS、Docker 与带持久卷的 PaaS。
 
 ## 独立站技能依据
 
@@ -60,6 +63,20 @@ docker compose up -d --build
 数据保存在宿主机 `./data/shop.db`，容器重建不会丢失。备份时复制 `data/` 目录即可。
 
 ## 支付配置
+
+### 微信收款码（个人码，默认可用）
+
+首页结算默认选中「微信收款码」。流程：
+
+1. 用户下单，订单状态为 `pending_payment`，库存锁定 30 分钟。
+2. 支付窗口展示收款码图片、订单金额和订单号；用户用微信扫码付款。
+3. 用户点击「我已完成付款」，订单进入 `awaiting_confirmation`（待核销），此时**未确认收款**。
+4. 商家在微信中确认收到款项后，到后台「订单与发货」点击「确认收款」，订单转为 `paid`（已支付）。
+5. 之后照常发货、填写运单号。
+
+个人收款码没有支付回调接口，所以收款确认必须由商家人工核销，这一步不能省略。待核销订单不会被 30 分钟超时任务取消。如需自动到账确认，请改用下方微信支付商户通道。
+
+收款码图片位于 `public/images/wechat-qr-code.jpg`，更换收款码直接替换该文件即可。
 
 ### 运行模式
 
@@ -129,6 +146,9 @@ npm run verify
 ```text
 server/
   db.js              SQLite 建表与商品/管理员初始化
+  sqlite-compat.js   sql.js 兼容层，模拟同步数据库 API
+  upload.js          图片上传、类型/大小/文件头校验与存储
+  sanitize.js        富文本白名单过滤，兼容老纯文本数据
   orders.js          商品、订单、库存、支付状态、发货逻辑
   auth.js            后台 JWT Cookie 鉴权
   logistics.js       快递100 查询适配器
@@ -150,10 +170,13 @@ scripts/verify.js     端到端验收脚本
 | GET | `/api/orders/:orderNo?phone=` | 查询订单 |
 | POST | `/api/pay/create` | 发起支付 |
 | POST | `/api/pay/demo/confirm` | 演示支付确认 |
+| POST | `/api/pay/qr/claim` | 收款码用户声明已付款 |
+| POST | `/api/admin/orders/:orderNo/confirm` | 后台核销收款 |
 | POST | `/api/pay/wechat/notify` | 微信支付回调 |
 | POST | `/api/pay/alipay/notify` | 支付宝回调 |
 | GET | `/api/logistics/:orderNo?phone=` | 物流轨迹 |
 | POST | `/api/admin/login` | 后台登录 |
+| POST | `/api/admin/upload` | 后台上传图片（需登录，multipart 字段 `image`） |
 | GET/POST/PUT/DELETE | `/api/admin/products` | 商品管理 |
 | GET | `/api/admin/orders` | 订单列表 |
 | POST | `/api/admin/orders/:orderNo/ship` | 发货录入 |
@@ -164,11 +187,11 @@ scripts/verify.js     端到端验收脚本
 2. 设置 `APP_BASE_URL` 为正式 HTTPS 域名。
 3. 配置至少一个真实支付渠道，并确认回调地址与商户后台一致。
 4. 将 `PAYMENT_MODE` 设为 `auto` 或 `live`。
-5. 为 `/data` 配置持久卷与定期备份。
+5. 为 `/data` 与 `/public/uploads` 配置持久卷与定期备份（商品主图与详情图片存于此处）。
 6. 在后台把演示订单标记为已完成或忽略，真实订单开始发货。
 
 ## 说明
 
-- 本项目使用本地 SVG 插画作为商品图，不依赖外部图床；可在后台替换为真实商品图片 URL。
+- 预置商品使用本地 SVG 插画；正式商品图可在后台直接上传（JPG/PNG/WebP/GIF，单张不超过 5MB），存储于 `public/uploads/`，也可手动填写外部图片 URL。
 - 微信支付与支付宝的商户资质、证书、密钥需由站点所有者自行申请和配置。
 - 订单查询使用订单号加下单手机号校验，避免订单信息裸奔。
