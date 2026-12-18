@@ -10,6 +10,7 @@ const logistics = require('../logistics');
 const shipping = require('../shipping');
 const settings = require('../settings');
 const upload = require('../upload');
+const cloud = require('../cloud');
 
 const router = express.Router();
 
@@ -513,5 +514,16 @@ router.get('/admin/payments/callbacks', auth.requireAdmin, (req, res) => {
     }
   });
 });
+
+// ---------------- 后台：云服务同步 ----------------
+
+router.get('/admin/cloud/status', auth.requireAdmin, (req, res) => {
+  res.json(cloud.status());
+});
+
+router.post('/admin/cloud/sync', auth.requireAdmin, asyncRoute(async (req, res) => {
+  await cloud.runSync('手动');
+  res.json(cloud.status());
+}));
 
 module.exports = router;

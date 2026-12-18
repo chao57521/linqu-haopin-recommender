@@ -95,8 +95,17 @@ function switchTab(tab) {
 
 async function loadDashboard() {
   try {
-    const data = await api('/api/admin/dashboard');
+    const [data, cloud] = await Promise.all([
+      api('/api/admin/dashboard'),
+      api('/api/admin/cloud/status').catch(() => null)
+    ]);
     const s = data.stats;
+    const cloudText = cloud && cloud.enabled
+      ? `已开启 · 本地 ${cloud.local.products} 件商品 / ${cloud.local.orders} 笔订单` +
+        (cloud.lastSync && cloud.lastSync.at
+          ? `，最近同步 ${new Date(cloud.lastSync.at).toLocaleString('zh-CN', { hour12: false })}${cloud.lastSync.ok ? ' 成功' : ` 失败：${escapeHtml(cloud.lastSync.error)}`}`
+          : '，尚未同步')
+      : '未开启（数据仅保存在本地）';
     $('#adminContent').innerHTML = `
       <div class="stat-grid">
         <div class="stat-card"><span>累计销售额</span><strong>${money(s.revenue)}</strong></div>
@@ -107,8 +116,28 @@ async function loadDashboard() {
         <div class="stat-card"><span>已完成订单</span><strong>${s.completedCount || 0}</strong></div>
         <div class="stat-card"><span>在售及全部商品</span><strong>${s.productCount}</strong></div>
       </div>
+      <div class="notice">
+        <strong>云服务同步：</strong>${cloudText}
+        ${cloud && cloud.enabled ? '<button class="btn btn-ghost btn-small" id="cloudSyncBtn" type="button" style="margin-left:10px">立即同步到云端</button>' : ''}
+        <div class="small muted" style="margin-top:6px">商品、订单、物流与设置每次变更后会自动同步到云数据库；重新部署或本地数据丢失时自动从云端恢复。</div>
+      </div>
       <div class="notice">订单创建后锁定库存，30 分钟未支付会自动取消并归还库存。支付回调具备验签、金额校验与幂等处理，并记录完整日志。</div>
     `;
+    const syncBtn = $('#cloudSyncBtn');
+    if (syncBtn) {
+      syncBtn.addEventListener('click', async () => {
+        syncBtn.disabled = true;
+        syncBtn.textContent = '同步中…';
+        try {
+          await api('/api/admin/cloud/sync', { method: 'POST' });
+          await loadDashboard();
+        } catch (error) {
+          syncBtn.disabled = false;
+          syncBtn.textContent = '立即同步到云端';
+          toast(error.message || '同步失败');
+        }
+      });
+    }
   } catch (error) {
     $('#adminContent').innerHTML = `<div class="notice">${escapeHtml(error.message)}</div>`;
   }
@@ -130,7 +159,7 @@ async function loadProducts() {
               <td>${escapeHtml(product.shipping_template_name || '默认')}</td>
               <td><span class="status-pill ${product.status === 'on' ? 'paid' : ''}">${product.status === 'on' ? '上架' : '下架'}</span></td>
               <td><div class="table-actions">
-                <a class="btn btn-ghost btn-small" href="/product.html?slug=${encodeURIComponent(product.slug)}" target="_blank">预览</a>
+                <a class="btn btn-ghost btn-small" href="${window.LQShare ? window.LQShare.withShare(`/product.html?slug=${encodeURIComponent(product.slug)}`) : `/product.html?slug=${encodeURIComponent(product.slug)}`}" target="_blank">预览</a>
                 <button class="btn btn-ghost btn-small" data-edit="${product.id}" type="button">编辑</button>
                 <button class="btn btn-ghost btn-small" data-toggle="${product.id}" data-status="${product.status}" type="button">${product.status === 'on' ? '下架' : '上架'}</button>
                 <button class="btn btn-ghost btn-small" data-delete="${product.id}" type="button">删除</button>

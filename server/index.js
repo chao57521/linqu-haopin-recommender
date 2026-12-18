@@ -8,6 +8,7 @@ const cookieParser = require('cookie-parser');
 const { initDb, seed } = require('./db');
 const apiRoutes = require('./routes/api');
 const { cancelExpiredOrders } = require('./orders');
+const cloud = require('./cloud');
 
 const app = express();
 const publicDir = path.join(__dirname, '..', 'public');
@@ -22,6 +23,16 @@ app.use(express.json({
 }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 app.use(cookieParser());
+
+// 任何写操作成功后，防抖地把最新数据镜像到云数据库
+app.use('/api', (req, res, next) => {
+  if (req.method !== 'GET') {
+    res.on('finish', () => {
+      if (res.statusCode < 400) cloud.scheduleSync();
+    });
+  }
+  next();
+});
 
 app.use('/api', apiRoutes);
 app.use('/api', (req, res) => res.status(404).json({ error: '接口不存在' }));
@@ -52,12 +63,29 @@ app.use((error, req, res, next) => {
 
 async function start() {
   await initDb();
+
+  // 本地库为空（例如重新部署 / 容器重建）时，先从云数据库恢复数据，再执行 seed
+  try {
+    const restored = await cloud.restoreIfEmpty();
+    if (restored.restored) {
+      console.log(`[cloud] 启动恢复完成：商品 ${restored.products}，订单 ${restored.orders}`);
+    }
+  } catch (error) {
+    console.error('[cloud] 启动恢复异常：', error.message);
+  }
+
   seed();
+
+  // 启动时把本地最新状态同步到云端（幂等）
+  await cloud.runSync('启动');
 
   const cleanupTimer = setInterval(() => {
     try {
       const count = cancelExpiredOrders();
-      if (count > 0) console.log(`[cleanup] 已取消 ${count} 笔超时未支付订单并归还库存`);
+      if (count > 0) {
+        console.log(`[cleanup] 已取消 ${count} 笔超时未支付订单并归还库存`);
+        cloud.scheduleSync();
+      }
     } catch (error) {
       console.error('[cleanup]', error.message);
     }

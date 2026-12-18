@@ -125,7 +125,7 @@ function renderProducts() {
         <div class="product-actions" style="justify-content:space-between;align-items:center">
           <span class="muted small">库存 ${Number(product.stock)} 份</span>
           <div class="product-actions">
-            <a class="btn btn-ghost btn-small" href="/product.html?slug=${encodeURIComponent(product.slug)}">详情</a>
+            <a class="btn btn-ghost btn-small" href="${shareUrl(`/product.html?slug=${encodeURIComponent(product.slug)}`)}">详情</a>
             <button class="btn btn-primary btn-small" data-add="${Number(product.id)}" type="button">加入购物车</button>
           </div>
         </div>
@@ -187,8 +187,12 @@ function renderCart() {
   if (total) total.textContent = money(subtotal);
 }
 
+function shareUrl(url) {
+  return window.LQShare && window.LQShare.withShare ? window.LQShare.withShare(url) : url;
+}
+
 function redirectToOrder(orderNo, phone) {
-  window.location.href = `/order.html?orderNo=${encodeURIComponent(orderNo)}&phone=${encodeURIComponent(phone)}`;
+  window.location.href = shareUrl(`/order.html?orderNo=${encodeURIComponent(orderNo)}&phone=${encodeURIComponent(phone)}`);
 }
 
 function finishPaid(orderNo, phone) {
@@ -318,7 +322,7 @@ function renderLookupResult(order) {
       <div class="order-line"><span>商品</span><span>${order.items.map((item) => `${escapeHtml(item.name_snapshot)} x ${item.quantity}`).join('，')}</span></div>
       <div class="order-line"><span>订单金额</span><strong>${money(order.total_cents)}</strong></div>
       ${order.shipment ? `<div class="order-line"><span>物流</span><span>${escapeHtml(order.shipment.companyName || order.shipment.company)} ${escapeHtml(order.shipment.tracking_no)}</span></div>` : ''}
-      <a class="btn btn-ghost btn-small" style="margin-top:14px" href="/order.html?orderNo=${encodeURIComponent(order.order_no)}&phone=${encodeURIComponent(order.phone)}">查看完整订单</a>
+      <a class="btn btn-ghost btn-small" style="margin-top:14px" href="${shareUrl(`/order.html?orderNo=${encodeURIComponent(order.order_no)}&phone=${encodeURIComponent(order.phone)}`)}">查看完整订单</a>
     </div>
   `;
 }

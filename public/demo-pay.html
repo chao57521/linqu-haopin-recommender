@@ -18,6 +18,7 @@
       <button class="btn btn-primary" id="confirmButton" type="button" style="width:100%;margin-top:16px">确认支付成功</button>
     </div>
   </main>
+  <script src="/sharecode.js"></script>
   <script>
     const params = new URLSearchParams(window.location.search);
     const orderNo = params.get('orderNo') || '';
@@ -35,7 +36,7 @@
         document.getElementById('hint').textContent = data.error || '支付确认失败';
         return;
       }
-      window.location.href = `/order.html?orderNo=${encodeURIComponent(orderNo)}&phone=${encodeURIComponent(phone)}`;
+      window.location.href = window.LQShare ? window.LQShare.withShare(`/order.html?orderNo=${encodeURIComponent(orderNo)}&phone=${encodeURIComponent(phone)}`) : `/order.html?orderNo=${encodeURIComponent(orderNo)}&phone=${encodeURIComponent(phone)}`;
     });
   </script>
 </body>
