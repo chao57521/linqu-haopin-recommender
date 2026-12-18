@@ -1,0 +1,174 @@
+# 临朐好品推荐官
+
+一套可自托管的特产电商独立站，包含前台商城、后台管理、商品上架、订单、支付和物流。项目开箱预置“临朐山楂条”“临朐板栗仁”两款商品，既能在演示支付模式下立即验收，也能在配置商户参数后切换真实微信支付或支付宝。
+
+## 已实现能力
+
+- 前台商城：首页、商品列表、商品详情、购物车、结算、订单查询、订单详情。
+- 后台管理：登录、经营概览、商品增删改查与上/下架、订单列表、发货录入、订单详情。
+- 商品预置：首次启动自动写入两款临朐特产，包含价格、库存、产地、卖点标签和本地插画。
+- 订单链路：下单锁定库存、8 元运费满 99 元包邮、30 分钟未支付自动取消并归还库存。
+- 支付：
+  - 微信支付 V3 Native 扫码下单，回调验签与 AES-256-GCM 解密。
+  - 支付宝手机网站支付，RSA2 签名与异步通知验签。
+  - `PAYMENT_MODE=auto/demo/live` 三种模式，未配置商户参数时自动进入演示支付。
+- 物流：后台录入快递公司与运单号；配置快递100 密钥后，前台订单页可查询实时轨迹。
+- 数据持久化：SQLite 单文件数据库，适合单机、VPS、Docker 与带持久卷的 PaaS。
+
+## 独立站技能依据
+
+本项目在独立站方法论上参考了 GitHub 上已跑通并通过 CI 门禁的 `afadtc/afa-dtc-skills`（v2.7.7，WorkBuddy 可直接导入）。参考点包括：
+
+- `afa-product`：产品卖点、产地与定价结构化表达。
+- `afa-convert`：商品详情页、结账流程的转化原则。
+- `afa-payments`：支付组合与风控、回调幂等和状态可追溯。
+- `afa-ops`：履约、库存与发货流程。
+
+该技能提供策略与运营方法，不提供交易系统源码；本仓库负责把上述原则落到可运行的电商系统。技能仓库：<https://github.com/afadtc/afa-dtc-skills>
+
+## 快速开始
+
+环境要求：Node.js 18+。
+
+```bash
+cd linqu-haopin
+cp .env.example .env
+npm install
+npm start
+```
+
+打开：
+
+- 商城：<http://localhost:3000>
+- 后台：<http://localhost:3000/admin>
+- 默认后台账号：`admin` / `Admin@123456`（上线前请修改 `.env`）
+
+首次启动会自动初始化 SQLite 数据库并上架两款商品。也可单独执行：
+
+```bash
+npm run seed
+```
+
+## Docker 部署
+
+```bash
+cp .env.example .env
+# 修改 .env 中的域名、密钥和管理员密码
+docker compose up -d --build
+```
+
+数据保存在宿主机 `./data/shop.db`，容器重建不会丢失。备份时复制 `data/` 目录即可。
+
+## 支付配置
+
+### 运行模式
+
+| PAYMENT_MODE | 行为 |
+| --- | --- |
+| `auto` | 默认。检测到任一渠道参数则走真实支付，否则演示支付。 |
+| `demo` | 强制演示支付，适合验收业务流程。 |
+| `live` | 强制真实支付；参数缺失时下单会报错，禁止演示支付接口。 |
+
+正式收款需要：已认证商户号、备案域名、HTTPS、可公网访问的回调地址，以及商户私钥/平台证书。回调地址必须与商户后台配置一致。
+
+### 微信支付 V3（Native 扫码）
+
+在 `.env` 中配置：
+
+```text
+WECHAT_APP_ID=wx...
+WECHAT_MCH_ID=...
+WECHAT_MCH_SERIAL_NO=商户证书序列号
+WECHAT_MCH_PRIVATE_KEY_PATH=/绝对路径/apiclient_key.pem
+WECHAT_PAY_APIV3_KEY=APIv3密钥
+WECHAT_PAY_PLATFORM_PUBLIC_KEY_PATH=/绝对路径/wechatpay_platform_cert.pem
+WECHAT_PAY_NOTIFY_URL=https://你的域名/api/pay/wechat/notify
+```
+
+私钥与平台证书也支持直接写入 `WECHAT_MCH_PRIVATE_KEY`、`WECHAT_PAY_PLATFORM_PUBLIC_KEY`，换行请使用 `\n`。回调验签、解密与支付状态更新已经实现。
+
+### 支付宝（手机网站支付）
+
+在 `.env` 中配置：
+
+```text
+ALIPAY_APP_ID=...
+ALIPAY_PRIVATE_KEY_PATH=/绝对路径/app_private_key.pem
+ALIPAY_PUBLIC_KEY_PATH=/绝对路径/alipay_public_key.pem
+ALIPAY_NOTIFY_URL=https://你的域名/api/pay/alipay/notify
+ALIPAY_RETURN_URL=https://你的域名/order.html
+```
+
+应用私钥与支付宝公钥同样支持直接写入 `ALIPAY_PRIVATE_KEY`、`ALIPAY_PUBLIC_KEY`。接口使用 RSA2 签名，异步通知验签后更新订单。
+
+## 物流配置
+
+后台在“订单与发货”中录入快递公司和运单号，前台订单页立即展示发货状态，此时无需任何第三方密钥。
+
+如需自动轨迹，在 `.env` 中配置：
+
+```text
+KUAIDI100_CUSTOMER=快递100 customer
+KUAIDI100_KEY=快递100 key
+```
+
+前台订单页点击“刷新物流轨迹”会调用快递100 实时查询接口，并把结果缓存到数据库。
+
+## 验收脚本
+
+服务启动后执行：
+
+```bash
+npm run verify
+```
+
+脚本会验证两款预置商品、创建测试订单、完成演示支付、回查订单支付状态。若 `PAYMENT_MODE=live`，请先切回 `auto` 再执行验收。
+
+## 目录结构
+
+```text
+server/
+  db.js              SQLite 建表与商品/管理员初始化
+  orders.js          商品、订单、库存、支付状态、发货逻辑
+  auth.js            后台 JWT Cookie 鉴权
+  logistics.js       快递100 查询适配器
+  payments/
+    wechat.js        微信支付 V3 下单、回调验签与解密
+    alipay.js        支付宝 RSA2 下单与回调验签
+    index.js         支付模式路由
+  routes/api.js      前后端 API
+public/               商城、后台、订单页、物流页与本地插画
+scripts/verify.js     端到端验收脚本
+```
+
+## 主要 API
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/products` | 在售商品 |
+| POST | `/api/orders` | 创建订单 |
+| GET | `/api/orders/:orderNo?phone=` | 查询订单 |
+| POST | `/api/pay/create` | 发起支付 |
+| POST | `/api/pay/demo/confirm` | 演示支付确认 |
+| POST | `/api/pay/wechat/notify` | 微信支付回调 |
+| POST | `/api/pay/alipay/notify` | 支付宝回调 |
+| GET | `/api/logistics/:orderNo?phone=` | 物流轨迹 |
+| POST | `/api/admin/login` | 后台登录 |
+| GET/POST/PUT/DELETE | `/api/admin/products` | 商品管理 |
+| GET | `/api/admin/orders` | 订单列表 |
+| POST | `/api/admin/orders/:orderNo/ship` | 发货录入 |
+
+## 上线前检查清单
+
+1. 修改 `ADMIN_USERNAME`、`ADMIN_PASSWORD`、`JWT_SECRET`。
+2. 设置 `APP_BASE_URL` 为正式 HTTPS 域名。
+3. 配置至少一个真实支付渠道，并确认回调地址与商户后台一致。
+4. 将 `PAYMENT_MODE` 设为 `auto` 或 `live`。
+5. 为 `/data` 配置持久卷与定期备份。
+6. 在后台把演示订单标记为已完成或忽略，真实订单开始发货。
+
+## 说明
+
+- 本项目使用本地 SVG 插画作为商品图，不依赖外部图床；可在后台替换为真实商品图片 URL。
+- 微信支付与支付宝的商户资质、证书、密钥需由站点所有者自行申请和配置。
+- 订单查询使用订单号加下单手机号校验，避免订单信息裸奔。

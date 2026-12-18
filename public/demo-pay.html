@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>演示支付 - 临朐好品推荐官</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="/"><img src="/images/logo.svg" alt=""><span>临朐好品推荐官</span></a>
+  </header>
+  <main class="section" style="max-width:620px">
+    <div class="section-head"><div><h2>演示支付</h2><p id="hint">当前未配置商户参数，可使用演示支付验收完整流程。</p></div></div>
+    <div class="order-summary">
+      <div class="order-line"><span>订单号</span><strong id="orderNo">-</strong></div>
+      <div class="order-line"><span>手机号</span><strong id="phone">-</strong></div>
+      <button class="btn btn-primary" id="confirmButton" type="button" style="width:100%;margin-top:16px">确认支付成功</button>
+    </div>
+  </main>
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const orderNo = params.get('orderNo') || '';
+    const phone = params.get('phone') || '';
+    document.getElementById('orderNo').textContent = orderNo;
+    document.getElementById('phone').textContent = phone;
+    document.getElementById('confirmButton').addEventListener('click', async () => {
+      const response = await fetch('/api/pay/demo/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderNo, phone })
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        document.getElementById('hint').textContent = data.error || '支付确认失败';
+        return;
+      }
+      window.location.href = `/order.html?orderNo=${encodeURIComponent(orderNo)}&phone=${encodeURIComponent(phone)}`;
+    });
+  </script>
+</body>
+</html>

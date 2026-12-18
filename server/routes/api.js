@@ -1,0 +1,218 @@
+'use strict';
+
+const express = require('express');
+const bcrypt = require('bcryptjs');
+const { db } = require('../db');
+const auth = require('../auth');
+const orders = require('../orders');
+const payments = require('../payments');
+const logistics = require('../logistics');
+
+const router = express.Router();
+
+function asyncRoute(fn) {
+  return (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+}
+
+function verifyOrderPhone(order, phone) {
+  if (!order) {
+    const error = new Error('订单不存在');
+    error.statusCode = 404;
+    throw error;
+  }
+  if (!phone || String(phone).trim() !== order.phone) {
+    const error = new Error('手机号与订单不匹配');
+    error.statusCode = 403;
+    throw error;
+  }
+  return order;
+}
+
+router.get('/products', (req, res) => {
+  res.json({ products: orders.listProducts(true) });
+});
+
+router.get('/products/:slug', (req, res, next) => {
+  try {
+    const product = orders.getProductBySlug(req.params.slug);
+    if (!product || product.status !== 'on') {
+      const error = new Error('商品不存在或已下架');
+      error.statusCode = 404;
+      throw error;
+    }
+    res.json({ product });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/orders', (req, res, next) => {
+  try {
+    const order = orders.createOrder(req.body || {});
+    res.status(201).json({ order });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/orders/:orderNo', (req, res, next) => {
+  try {
+    const order = verifyOrderPhone(
+      orders.getOrderByNo(req.params.orderNo),
+      req.query.phone
+    );
+    res.json({ order });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/pay/create', asyncRoute(async (req, res) => {
+  const { orderNo, phone, method } = req.body || {};
+  const order = verifyOrderPhone(orders.getOrderByNo(orderNo), phone);
+  if (order.payment_status === 'paid') {
+    return res.json({ mode: 'paid', message: '订单已支付' });
+  }
+  if (order.status === 'cancelled') {
+    return res.status(400).json({ error: '订单已取消，请重新下单' });
+  }
+  const result = await payments.createPayment(order, method || order.payment_method || 'demo');
+  return res.json(result);
+}));
+
+router.post('/pay/demo/confirm', (req, res, next) => {
+  try {
+    if (payments.paymentMode() === 'live') {
+      const error = new Error('正式支付模式下不可使用演示支付');
+      error.statusCode = 403;
+      throw error;
+    }
+    const { orderNo, phone } = req.body || {};
+    const order = verifyOrderPhone(orders.getOrderByNo(orderNo), phone);
+    const result = orders.markOrderPaid(orderNo, 'demo', `demo-${orderNo}`, { mode: 'demo' });
+    res.json({ order: result.order, alreadyPaid: result.alreadyPaid });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post('/pay/wechat/notify', asyncRoute(async (req, res) => {
+  try {
+    const event = payments.parseNotify('wechat', req);
+    if (event.paid) {
+      orders.markOrderPaid(event.orderNo, 'wechat', event.transactionId, event.raw);
+    }
+    return res.status(200).json({ code: 'SUCCESS', message: '成功' });
+  } catch (error) {
+    return res.status(401).json({ code: 'FAIL', message: error.message });
+  }
+}));
+
+router.post('/pay/alipay/notify', asyncRoute(async (req, res) => {
+  try {
+    const event = payments.parseNotify('alipay', req);
+    if (event.paid) {
+      orders.markOrderPaid(event.orderNo, 'alipay', event.transactionId, event.raw);
+      return res.status(200).type('text/plain').send('success');
+    }
+    return res.status(200).type('text/plain').send('failure');
+  } catch (error) {
+    return res.status(200).type('text/plain').send('failure');
+  }
+}));
+
+router.get('/logistics/:orderNo', asyncRoute(async (req, res) => {
+  const order = verifyOrderPhone(
+    orders.getOrderByNo(req.params.orderNo),
+    req.query.phone
+  );
+  if (!order.shipment) {
+    return res.json({
+      configured: logistics.isConfigured(),
+      message: '商家尚未发货，请耐心等待。',
+      data: []
+    });
+  }
+  const result = await logistics.queryTracking(
+    order.shipment.company,
+    order.shipment.tracking_no
+  );
+  if (result.configured) orders.saveTracking(order.order_no, result);
+  return res.json(result);
+}));
+
+router.post('/admin/login', (req, res, next) => {
+  try {
+    const { username, password } = req.body || {};
+    const admin = db.prepare('SELECT * FROM admins WHERE username = ?').get(String(username || ''));
+    if (!admin || !bcrypt.compareSync(String(password || ''), admin.password_hash)) {
+      const error = new Error('用户名或密码错误');
+      error.statusCode = 401;
+      throw error;
+    }
+    auth.setAdminCookie(res, admin);
+    res.json({ ok: true, username: admin.username });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/admin/session', (req, res) => {
+  const admin = auth.readAdmin(req);
+  res.json({ authenticated: Boolean(admin), admin });
+});
+
+router.post('/admin/logout', (req, res) => {
+  auth.clearAdminCookie(res);
+  res.json({ ok: true });
+});
+
+router.get('/admin/dashboard', auth.requireAdmin, (req, res) => {
+  res.json({ stats: orders.dashboardStats() });
+});
+
+router.get('/admin/products', auth.requireAdmin, (req, res) => {
+  res.json({ products: orders.listProducts(false) });
+});
+
+router.post('/admin/products', auth.requireAdmin, (req, res, next) => {
+  try {
+    res.status(201).json({ product: orders.saveProduct(req.body || {}) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put('/admin/products/:id', auth.requireAdmin, (req, res, next) => {
+  try {
+    const product = orders.saveProduct({ ...req.body, id: Number(req.params.id) });
+    res.json({ product });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete('/admin/products/:id', auth.requireAdmin, (req, res, next) => {
+  try {
+    orders.deleteProduct(Number(req.params.id));
+    res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/admin/orders', auth.requireAdmin, (req, res) => {
+  res.json({ orders: orders.listOrders() });
+});
+
+router.post('/admin/orders/:orderNo/ship', auth.requireAdmin, (req, res, next) => {
+  try {
+    const { company, trackingNo } = req.body || {};
+    const order = orders.shipOrder(req.params.orderNo, company, trackingNo);
+    res.json({ order });
+  } catch (error) {
+    next(error);
+  }
+});
+
+module.exports = router;

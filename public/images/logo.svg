@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="临朐好品推荐官">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#d9483d"/>
+      <stop offset="1" stop-color="#8b1d17"/>
+    </linearGradient>
+  </defs>
+  <circle cx="32" cy="32" r="30" fill="url(#bg)"/>
+  <path d="M12 40 L25 23 L34 34 L42 25 L53 40 Z" fill="#fff8ee" opacity=".95"/>
+  <path d="M12 44 H52" stroke="#fff8ee" stroke-width="3" stroke-linecap="round" opacity=".8"/>
+  <circle cx="43" cy="18" r="5" fill="#f4b942"/>
+</svg>

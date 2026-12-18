@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>后台管理 - 临朐好品推荐官</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="login-page" id="loginPage">
+    <div class="login-card">
+      <h1>后台管理</h1>
+      <p>临朐好品推荐官 · 商品、订单与发货管理</p>
+      <form id="loginForm">
+        <label class="field">用户名<input name="username" autocomplete="username" required></label>
+        <label class="field">密码<input name="password" type="password" autocomplete="current-password" required></label>
+        <button class="btn btn-primary" type="submit">登录</button>
+      </form>
+      <p class="small muted" style="margin-top:18px">首次启动默认账号 admin / Admin@123456，部署前请修改环境变量。</p>
+    </div>
+  </div>
+
+  <div class="admin-shell hidden" id="adminShell">
+    <aside class="admin-sidebar">
+      <div class="brand">
+        <img src="/images/logo.svg" alt="">
+        <div>临朐好品推荐官<small>ADMIN CONSOLE</small></div>
+      </div>
+      <nav>
+        <button class="active" data-tab="dashboard" type="button">经营概览</button>
+        <button data-tab="products" type="button">商品管理</button>
+        <button data-tab="orders" type="button">订单与发货</button>
+      </nav>
+      <button class="btn btn-ghost btn-small" id="logoutButton" type="button" style="margin-top:24px;color:#fff;border-color:rgba(255,255,255,.3)">退出登录</button>
+    </aside>
+    <main class="admin-main">
+      <div class="admin-topbar">
+        <div><h2 id="pageTitle" style="margin:0">经营概览</h2><div class="muted small" id="pageDesc">查看销售与订单概况</div></div>
+        <button class="btn btn-primary btn-small hidden" id="addProductButton" type="button">新增商品</button>
+      </div>
+      <div id="adminContent"></div>
+    </main>
+  </div>
+
+  <div class="modal" id="productModal" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="productModalTitle">新增商品</h2>
+        <button class="icon-button" data-close-modal="productModal" type="button">x</button>
+      </div>
+      <form id="productForm">
+        <input type="hidden" name="id">
+        <div class="form-grid">
+          <label class="field">商品标识 slug<input name="slug" required placeholder="例如 shanzhatiao"></label>
+          <label class="field">商品名称<input name="name" required></label>
+          <label class="field full">一句话卖点<input name="subtitle"></label>
+          <label class="field full">商品详情<textarea name="description" rows="4"></textarea></label>
+          <label class="field">售价（分）<input name="price_cents" type="number" min="0" required></label>
+          <label class="field">划线价（分）<input name="original_price_cents" type="number" min="0"></label>
+          <label class="field">库存<input name="stock" type="number" min="0" required></label>
+          <label class="field">分类<input name="category"></label>
+          <label class="field">净含量（克）<input name="weight_g" type="number" min="0"></label>
+          <label class="field">产地<input name="origin"></label>
+          <label class="field full">图片路径<input name="image_url" placeholder="/images/hawthorn-strips.svg"></label>
+          <label class="field full">标签（英文逗号分隔）<input name="badges" placeholder="临朐本地山楂,无人工色素"></label>
+          <label class="field">状态<select name="status"><option value="on">上架</option><option value="off">下架</option></select></label>
+        </div>
+        <button class="btn btn-primary" type="submit" style="width:100%;margin-top:18px">保存商品</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal" id="shipModal" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>填写物流信息</h2>
+        <button class="icon-button" data-close-modal="shipModal" type="button">x</button>
+      </div>
+      <form id="shipForm">
+        <input type="hidden" name="orderNo">
+        <label class="field">快递公司
+          <select name="company">
+            <option value="shunfeng">顺丰速运</option>
+            <option value="zhongtong">中通快递</option>
+            <option value="yuantong">圆通速递</option>
+            <option value="yunda">韵达快递</option>
+            <option value="shentong">申通快递</option>
+            <option value="jd">京东物流</option>
+            <option value="youzhengguonei">邮政快递</option>
+          </select>
+        </label>
+        <label class="field" style="margin-top:14px">运单号<input name="trackingNo" required placeholder="请输入快递单号"></label>
+        <button class="btn btn-primary" type="submit" style="width:100%;margin-top:18px">确认发货</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal" id="orderDetailModal" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>订单详情</h2>
+        <button class="icon-button" data-close-modal="orderDetailModal" type="button">x</button>
+      </div>
+      <div id="orderDetailBody"></div>
+    </div>
+  </div>
+
+  <script src="/admin.js" defer></script>
+</body>
+</html>
