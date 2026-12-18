@@ -172,6 +172,7 @@ scripts/verify.js     端到端验收脚本
 | POST | `/api/pay/demo/confirm` | 演示支付确认 |
 | POST | `/api/pay/qr/claim` | 收款码用户声明已付款 |
 | POST | `/api/admin/orders/:orderNo/confirm` | 后台核销收款 |
+| DELETE | `/api/admin/orders/:orderNo` | 后台删除订单 |
 | POST | `/api/pay/wechat/notify` | 微信支付回调 |
 | POST | `/api/pay/alipay/notify` | 支付宝回调 |
 | GET | `/api/logistics/:orderNo?phone=` | 物流轨迹 |

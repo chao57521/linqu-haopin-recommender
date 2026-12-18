@@ -236,6 +236,15 @@ router.post('/admin/orders/:orderNo/confirm', auth.requireAdmin, (req, res, next
   }
 });
 
+router.delete('/admin/orders/:orderNo', auth.requireAdmin, (req, res, next) => {
+  try {
+    orders.deleteOrder(req.params.orderNo);
+    res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.post('/admin/orders/:orderNo/ship', auth.requireAdmin, (req, res, next) => {
   try {
     const { company, trackingNo } = req.body || {};

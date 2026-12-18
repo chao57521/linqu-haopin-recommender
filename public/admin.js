@@ -155,6 +155,7 @@ async function loadOrders() {
               <td><span class="status-pill ${escapeHtml(order.status)}">${statusText[order.status] || order.status}</span></td>
               <td><div class="table-actions">
                 <button class="btn btn-ghost btn-small" data-order-detail="${escapeHtml(order.order_no)}" type="button">详情</button>
+                <button class="btn btn-ghost btn-small" data-delete-order="${escapeHtml(order.order_no)}" type="button">删除</button>
                 ${order.payment_method === 'wechat_qr' && order.payment_status !== 'paid' ? `<button class="btn btn-primary btn-small" data-confirm="${escapeHtml(order.order_no)}" type="button">确认收款</button>` : ''}
                 ${order.payment_status === 'paid' ? `<button class="btn btn-primary btn-small" data-ship="${escapeHtml(order.order_no)}" type="button">${order.shipment ? '修改物流' : '发货'}</button>` : ''}
               </div></td>
@@ -322,6 +323,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const remove = event.target.closest('[data-delete]');
     const ship = event.target.closest('[data-ship]');
     const confirm = event.target.closest('[data-confirm]');
+    const deleteOrder = event.target.closest('[data-delete-order]');
     const detail = event.target.closest('[data-order-detail]');
 
     if (edit) openProductForm(edit.dataset.edit);
@@ -342,6 +344,16 @@ document.addEventListener('DOMContentLoaded', async () => {
       try {
         await api(`/api/admin/products/${remove.dataset.delete}`, { method: 'DELETE' });
         await loadProducts();
+      } catch (error) {
+        toast(error.message);
+      }
+    }
+
+    if (deleteOrder && window.confirm('确定删除该订单？此操作不可恢复，未支付订单占用的库存会归还。')) {
+      try {
+        await api(`/api/admin/orders/${encodeURIComponent(deleteOrder.dataset.deleteOrder)}`, { method: 'DELETE' });
+        await loadOrders();
+        toast('订单已删除');
       } catch (error) {
         toast(error.message);
       }

@@ -256,6 +256,26 @@ function confirmQrPayment(orderNo, note = '') {
   return result;
 }
 
+// 删除订单及其关联记录；未支付订单归还占用的库存
+function deleteOrder(orderNo) {
+  const order = db.prepare('SELECT * FROM orders WHERE order_no = ?').get(orderNo);
+  if (!order) throw fail('订单不存在', 404);
+  const remove = db.transaction(() => {
+    if (order.payment_status !== 'paid' && order.status !== 'cancelled') {
+      const items = db.prepare('SELECT product_id, quantity FROM order_items WHERE order_id = ?').all(order.id);
+      for (const item of items) {
+        db.prepare('UPDATE products SET stock = stock + ? WHERE id = ?').run(item.quantity, item.product_id);
+      }
+    }
+    db.prepare('DELETE FROM order_items WHERE order_id = ?').run(order.id);
+    db.prepare('DELETE FROM payment_events WHERE order_id = ?').run(order.id);
+    db.prepare('DELETE FROM shipments WHERE order_id = ?').run(order.id);
+    db.prepare('DELETE FROM orders WHERE id = ?').run(order.id);
+  });
+  remove();
+  return order;
+}
+
 function shipOrder(orderNo, company, trackingNo) {
   const order = db.prepare('SELECT * FROM orders WHERE order_no = ?').get(orderNo);
   if (!order) throw fail('订单不存在', 404);
@@ -337,6 +357,7 @@ module.exports = {
   markOrderPaid,
   claimQrPayment,
   confirmQrPayment,
+  deleteOrder,
   shipOrder,
   saveTracking,
   listOrders,
