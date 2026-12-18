@@ -2,7 +2,9 @@
 
 // 商品详情页（二级页面）：画廊（最多 5 张主图 + 1 个视频）、详情、加购、立即购买。
 // 依赖 app.js 暴露的 window.LQAPP 提供购物车 / 结算 / 支付能力。
-
+// 注意：必须包在独立作用域内，避免与 app.js 的全局函数（如 money）同名覆盖，
+// 否则 App.money 会递归调用自身导致栈溢出、页面只剩“正在加载”。
+(function () {
 const params = new URLSearchParams(window.location.search);
 const slug = params.get('slug') || '';
 
@@ -175,3 +177,4 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   loadProduct();
 });
+})();

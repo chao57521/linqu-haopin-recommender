@@ -9,6 +9,7 @@ const { initDb, seed } = require('./db');
 const apiRoutes = require('./routes/api');
 const { cancelExpiredOrders } = require('./orders');
 const cloud = require('./cloud');
+const { sanitizeSharecode, renderHtmlWithShare } = require('./sharecode-html');
 
 const app = express();
 const publicDir = path.join(__dirname, '..', 'public');
@@ -43,6 +44,31 @@ app.use('/uploads', express.static(path.join(publicDir, 'uploads'), {
   setHeaders: (res) => res.setHeader('Cache-Control', 'public, max-age=86400')
 }));
 
+// 带 sharecode 访问页面时，把分享码注入页面内所有站内资源地址，
+// 避免预览面板/新窗口等拿不到网关 cookie 的环境里 CSS、JS、接口全部 403。
+const SHARE_PAGES = {
+  '/': 'index.html',
+  '/index.html': 'index.html',
+  '/product.html': 'product.html',
+  '/order.html': 'order.html',
+  '/admin': 'admin.html',
+  '/admin.html': 'admin.html',
+  '/demo-pay.html': 'demo-pay.html'
+};
+
+app.get(Object.keys(SHARE_PAGES), (req, res, next) => {
+  const sharecode = sanitizeSharecode(String(req.query.sharecode || ''));
+  if (!sharecode) return next();
+  const file = SHARE_PAGES[req.path];
+  try {
+    const html = renderHtmlWithShare(path.join(publicDir, file), sharecode);
+    res.setHeader('Cache-Control', 'no-cache');
+    res.type('html').send(html);
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.get(['/admin', '/admin/*'], (req, res) => {
   res.sendFile(path.join(publicDir, 'admin.html'));
 });
@@ -50,7 +76,13 @@ app.get(['/admin', '/admin/*'], (req, res) => {
 app.use(express.static(publicDir, { index: 'index.html' }));
 
 app.get('*', (req, res) => {
-  res.sendFile(path.join(publicDir, 'index.html'));
+  const sharecode = sanitizeSharecode(String(req.query.sharecode || ''));
+  const file = path.join(publicDir, 'index.html');
+  if (sharecode) {
+    res.setHeader('Cache-Control', 'no-cache');
+    return res.type('html').send(renderHtmlWithShare(file, sharecode));
+  }
+  res.sendFile(file);
 });
 
 app.use((error, req, res, next) => {
