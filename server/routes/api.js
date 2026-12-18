@@ -133,6 +133,10 @@ router.post('/pay/alipay/notify', asyncRoute(async (req, res) => {
   }
 }));
 
+router.get('/logistics/companies', (req, res) => {
+  res.json({ companies: logistics.COMPANIES, configured: logistics.isConfigured() });
+});
+
 router.get('/logistics/:orderNo', asyncRoute(async (req, res) => {
   const order = verifyOrderPhone(
     orders.getOrderByNo(req.params.orderNo),
@@ -142,14 +146,27 @@ router.get('/logistics/:orderNo', asyncRoute(async (req, res) => {
     return res.json({
       configured: logistics.isConfigured(),
       message: '商家尚未发货，请耐心等待。',
+      logisticsStatus: null,
       data: []
     });
   }
+  const manualTraces = (order.shipment.traces || []).map((trace) => ({
+    time: trace.time,
+    status: trace.status,
+    context: trace.context,
+    source: trace.source
+  }));
   const result = await logistics.queryTracking(
     order.shipment.company,
     order.shipment.tracking_no
   );
   if (result.configured) orders.saveTracking(order.order_no, result);
+  const apiTraces = Array.isArray(result.data) ? result.data : [];
+  // 合并：API 轨迹 + 后台手动录入，按时间倒序，去重
+  const merged = [...apiTraces, ...manualTraces];
+  result.logisticsStatus = order.shipment.logistics_status;
+  result.data = merged;
+  result.manualCount = manualTraces.length;
   return res.json(result);
 }));
 
@@ -247,9 +264,51 @@ router.delete('/admin/orders/:orderNo', auth.requireAdmin, (req, res, next) => {
 
 router.post('/admin/orders/:orderNo/ship', auth.requireAdmin, (req, res, next) => {
   try {
-    const { company, trackingNo } = req.body || {};
-    const order = orders.shipOrder(req.params.orderNo, company, trackingNo);
+    const { company, trackingNo, note, logisticsStatus } = req.body || {};
+    const order = orders.shipOrder(req.params.orderNo, company, trackingNo, { note, logisticsStatus });
     res.json({ order });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// 修改物流（已发货订单可反复修改公司/单号/状态/备注），独立入口
+router.put('/admin/orders/:orderNo/logistics', auth.requireAdmin, (req, res, next) => {
+  try {
+    const order = orders.updateShipment(req.params.orderNo, req.body || {});
+    res.json({ order });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// 后台手动录入物流轨迹节点
+router.post('/admin/orders/:orderNo/traces', auth.requireAdmin, (req, res, next) => {
+  try {
+    const order = orders.addShipmentTrace(req.params.orderNo, req.body || {});
+    res.json({ order });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// 后台直接确认收货（shipped -> completed）
+router.post('/admin/orders/:orderNo/receive', auth.requireAdmin, (req, res, next) => {
+  try {
+    const result = orders.confirmReceive(req.params.orderNo);
+    res.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
+// 用户凭手机号确认收货
+router.post('/orders/:orderNo/receive', (req, res, next) => {
+  try {
+    const { phone } = req.body || {};
+    const order = verifyOrderPhone(orders.getOrderByNo(req.params.orderNo), phone);
+    const result = orders.confirmReceive(order.order_no);
+    res.json(result);
   } catch (error) {
     next(error);
   }

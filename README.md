@@ -5,7 +5,7 @@
 ## 已实现能力
 
 - 前台商城：首页、商品列表、商品详情、购物车、结算、订单查询、订单详情。
-- 后台管理：登录、经营概览、商品增删改查与上/下架、订单列表、发货录入、订单详情。
+- 后台管理：登录、经营概览、商品增删改查与上/下架、订单列表、发货录入、订单详情、独立的「物流管理」页（修改物流、录入轨迹、确认收货、操作留痕）。
 - 商品图片上传：后台选择本地图片直接上传，自动生成 URL 并预览主图；详情正文也可插图。
 - 富文本详情：后台可视化编辑器支持标题、加粗、列表、引用、链接与插图；服务端白名单过滤，防止脚本注入。
 - 商品预置：首次启动自动写入两款临朐特产，包含价格、库存、产地、卖点标签和本地插画。
@@ -15,7 +15,7 @@
   - 微信支付 V3 Native 扫码下单，回调验签与 AES-256-GCM 解密。
   - 支付宝手机网站支付，RSA2 签名与异步通知验签。
   - `PAYMENT_MODE=auto/demo/live` 三种模式，未配置商户参数时自动进入演示支付。
-- 物流：后台录入快递公司与运单号；配置快递100 密钥后，前台订单页可查询实时轨迹。
+- 物流：后台录入/修改快递公司、运单号、物流状态与备注，手动录入轨迹；配置快递100 密钥后前台可查实时轨迹；客户可确认收货，订单流转至已完成。
 - 数据持久化：SQLite 单文件数据库，通过 sql.js（纯 WASM）读写，无需原生编译，适合单机、VPS、Docker 与带持久卷的 PaaS。
 
 ## 独立站技能依据
@@ -120,7 +120,13 @@ ALIPAY_RETURN_URL=https://你的域名/order.html
 
 ## 物流配置
 
-后台在“订单与发货”中录入快递公司和运单号，前台订单页立即展示发货状态，此时无需任何第三方密钥。
+后台侧边栏「物流管理」集中展示全部已发货订单，支持：
+
+- **发货 / 修改物流**：录入或更正快递公司、运单号、物流状态（已发货/运输中/已签收/派送异常）与备注；修改时自动预填原信息。已发货订单可反复修改。
+- **录入轨迹**：手动添加物流动态节点，客户在订单页可见，无需第三方密钥。
+- **确认收货**：已发货订单可标记完成，物流状态自动变为「已签收」。
+
+订单状态机：`pending_payment → paid → shipped → completed`，另有 `awaiting_confirmation`（待核销）、`cancelled`。每一次发货、修改、核销、确认收货都会写入 `order_operate_history` 操作记录，在订单详情中可查。
 
 如需自动轨迹，在 `.env` 中配置：
 
@@ -129,7 +135,7 @@ KUAIDI100_CUSTOMER=快递100 customer
 KUAIDI100_KEY=快递100 key
 ```
 
-前台订单页点击“刷新物流轨迹”会调用快递100 实时查询接口，并把结果缓存到数据库。
+前台订单页点击“刷新物流轨迹”会调用快递100 实时查询接口，并把结果缓存到数据库；未配置密钥时展示后台手动录入的轨迹。客户在订单页可对已发货订单点「确认收货」。
 
 ## 验收脚本
 
@@ -167,7 +173,8 @@ scripts/verify.js     端到端验收脚本
 | --- | --- | --- |
 | GET | `/api/products` | 在售商品 |
 | POST | `/api/orders` | 创建订单 |
-| GET | `/api/orders/:orderNo?phone=` | 查询订单 |
+| GET | `/api/orders/:orderNo?phone=` | 查询订单（含物流状态、轨迹、操作记录） |
+| POST | `/api/orders/:orderNo/receive` | 用户凭手机号确认收货 |
 | POST | `/api/pay/create` | 发起支付 |
 | POST | `/api/pay/demo/confirm` | 演示支付确认 |
 | POST | `/api/pay/qr/claim` | 收款码用户声明已付款 |
@@ -175,12 +182,16 @@ scripts/verify.js     端到端验收脚本
 | DELETE | `/api/admin/orders/:orderNo` | 后台删除订单 |
 | POST | `/api/pay/wechat/notify` | 微信支付回调 |
 | POST | `/api/pay/alipay/notify` | 支付宝回调 |
-| GET | `/api/logistics/:orderNo?phone=` | 物流轨迹 |
+| GET | `/api/logistics/:orderNo?phone=` | 物流轨迹（API + 手动录入合并） |
+| GET | `/api/logistics/companies` | 快递公司列表 |
 | POST | `/api/admin/login` | 后台登录 |
 | POST | `/api/admin/upload` | 后台上传图片（需登录，multipart 字段 `image`） |
 | GET/POST/PUT/DELETE | `/api/admin/products` | 商品管理 |
 | GET | `/api/admin/orders` | 订单列表 |
-| POST | `/api/admin/orders/:orderNo/ship` | 发货录入 |
+| POST | `/api/admin/orders/:orderNo/ship` | 发货录入（支持物流状态与备注） |
+| PUT | `/api/admin/orders/:orderNo/logistics` | 修改物流（公司/单号/状态/备注） |
+| POST | `/api/admin/orders/:orderNo/traces` | 录入物流轨迹节点 |
+| POST | `/api/admin/orders/:orderNo/receive` | 后台确认收货 |
 
 ## 上线前检查清单
 

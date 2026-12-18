@@ -87,14 +87,41 @@ CREATE TABLE IF NOT EXISTS shipments (
   company TEXT NOT NULL,
   tracking_no TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'shipped',
+  logistics_status TEXT NOT NULL DEFAULT 'shipped',
+  note TEXT NOT NULL DEFAULT '',
   tracking_json TEXT NOT NULL DEFAULT '{}',
   shipped_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 订单操作历史：每次发货、改物流、核销、确认收货都留痕（参考成熟电商设计）
+CREATE TABLE IF NOT EXISTS order_operate_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+  operator TEXT NOT NULL DEFAULT '系统',
+  action TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 物流轨迹节点：后台手动录入 + 快递100 API 查询双来源
+CREATE TABLE IF NOT EXISTS shipment_traces (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  shipment_id INTEGER NOT NULL REFERENCES shipments(id) ON DELETE CASCADE,
+  time TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT '',
+  context TEXT NOT NULL DEFAULT '',
+  source TEXT NOT NULL DEFAULT 'manual',
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
 CREATE INDEX IF NOT EXISTS idx_orders_phone ON orders(phone);
 CREATE INDEX IF NOT EXISTS idx_products_status ON products(status);
+CREATE INDEX IF NOT EXISTS idx_history_order ON order_operate_history(order_id);
+CREATE INDEX IF NOT EXISTS idx_traces_shipment ON shipment_traces(shipment_id);
 `;
 
 const seedProducts = [
@@ -173,12 +200,37 @@ function migrateOrders(db) {
   db.persist();
 }
 
+// 老数据库升级：shipments 表新增物流状态/备注/更新时间列，并补齐操作历史、轨迹表。
+// 用 CREATE TABLE IF NOT EXISTS + PRAGMA 检测列，做到幂等，老库新库都能安全启动。
+function migrateLogistics(db) {
+  const cols = db.prepare('PRAGMA table_info(shipments)').all().map((row) => row.name);
+  const additions = [
+    ['logistics_status', "TEXT NOT NULL DEFAULT 'shipped'"],
+    ['note', "TEXT NOT NULL DEFAULT ''"],
+    // sql.js 的 ALTER TABLE 不支持非常量默认值，先用空串，再回填 shipped_at
+    ['updated_at', "TEXT NOT NULL DEFAULT ''"]
+  ];
+  let changed = false;
+  for (const [name, definition] of additions) {
+    if (!cols.includes(name)) {
+      console.log(`[migrate] shipments 新增列 ${name}`);
+      db.exec(`ALTER TABLE shipments ADD COLUMN ${name} ${definition}`);
+      changed = true;
+    }
+  }
+  if (changed) {
+    db.exec("UPDATE shipments SET updated_at = shipped_at WHERE updated_at = '' OR updated_at IS NULL");
+    db.persist();
+  }
+}
+
 async function initDb() {
   if (instance) return instance;
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   const db = await openDatabase(dbPath);
   db.exec(SCHEMA);
   migrateOrders(db);
+  migrateLogistics(db);
   db.persist();
   instance = db;
   return db;

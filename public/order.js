@@ -29,6 +29,22 @@ function statusLabel(status) {
   }[status] || status;
 }
 
+const LOGISTICS_TEXT = {
+  shipped: '已发货',
+  in_transit: '运输中',
+  delivered: '已签收',
+  exception: '派送异常'
+};
+
+function toast(message) {
+  const node = document.createElement('div');
+  node.className = 'notice';
+  node.style.cssText = 'position:fixed;right:24px;top:24px;z-index:100;max-width:360px;box-shadow:0 12px 30px rgba(0,0,0,.15)';
+  node.textContent = message;
+  document.body.appendChild(node);
+  setTimeout(() => node.remove(), 2800);
+}
+
 function renderOrder(order) {
   $('#orderSubtitle').textContent = `订单号 ${order.order_no} · 下单时间 ${order.created_at}`;
   const items = order.items.map((item) => `
@@ -38,13 +54,31 @@ function renderOrder(order) {
     </div>
   `).join('');
 
-  const logisticsBlock = order.shipment ? `
+  const shipment = order.shipment;
+  const logisticsBlock = shipment ? `
     <div class="order-summary">
-      <div class="order-line"><span>快递公司</span><strong>${escapeHtml(order.shipment.company)}</strong></div>
-      <div class="order-line"><span>运单号</span><strong>${escapeHtml(order.shipment.tracking_no)}</strong></div>
-      <div class="order-line"><span>发货时间</span><span>${escapeHtml(order.shipment.shipped_at)}</span></div>
+      <div class="order-line"><span>快递公司</span><strong>${escapeHtml(shipment.companyName || shipment.company)}</strong></div>
+      <div class="order-line"><span>运单号</span><strong>${escapeHtml(shipment.tracking_no)}</strong></div>
+      <div class="order-line"><span>物流状态</span><span class="logistics-tag ${escapeHtml(shipment.logistics_status || 'shipped')}">${LOGISTICS_TEXT[shipment.logistics_status] || '已发货'}</span></div>
+      <div class="order-line"><span>发货时间</span><span>${escapeHtml(shipment.shipped_at)}</span></div>
+      ${shipment.note ? `<div class="order-line"><span>商家备注</span><span>${escapeHtml(shipment.note)}</span></div>` : ''}
       <button class="btn btn-ghost btn-small" id="trackButton" type="button" style="margin-top:12px">刷新物流轨迹</button>
-      <div id="trackingResult"></div>
+      <div id="trackingResult">
+        ${(shipment.traces || []).length ? `
+          <div class="timeline" style="margin-top:12px">
+            ${shipment.traces.map((t) => `
+              <div class="timeline-item"><strong>${escapeHtml(t.time)} ${escapeHtml(t.status || '')}</strong>${escapeHtml(t.context)}</div>
+            `).join('')}
+          </div>
+        ` : ''}
+      </div>
+    </div>
+  ` : '';
+
+  const receiveBlock = order.status === 'shipped' ? `
+    <div class="order-summary">
+      <div class="notice">已收到货并确认无误？确认后订单将完成。</div>
+      <button class="btn btn-primary" id="receiveButton" type="button" style="margin-top:12px">确认收货</button>
     </div>
   ` : '';
 
@@ -62,8 +96,32 @@ function renderOrder(order) {
       <div class="order-line"><span>实付金额</span><strong style="color:var(--red);font-size:20px">${money(order.total_cents)}</strong></div>
     </div>
     ${logisticsBlock}
+    ${receiveBlock}
     <a class="btn btn-primary" href="/">继续逛逛</a>
   `;
+
+  const receiveButton = $('#receiveButton');
+  if (receiveButton) {
+    receiveButton.addEventListener('click', async () => {
+      if (!window.confirm('确认已收到货？订单将标记为已完成。')) return;
+      receiveButton.disabled = true;
+      receiveButton.textContent = '处理中...';
+      try {
+        const response = await fetch(`/api/orders/${encodeURIComponent(orderNo)}/receive`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ phone })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || '操作失败');
+        await loadOrder();
+      } catch (error) {
+        toast(error.message);
+        receiveButton.disabled = false;
+        receiveButton.textContent = '确认收货';
+      }
+    });
+  }
 
   const trackButton = $('#trackButton');
   if (trackButton) {

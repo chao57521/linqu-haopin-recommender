@@ -643,6 +643,41 @@ button {
   display: block;
 }
 
+.logistics-tag {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: #eef1f5;
+  color: #5a6472;
+}
+
+.logistics-tag.shipped {
+  background: #eef4ff;
+  color: #2f6fd0;
+}
+
+.logistics-tag.in_transit {
+  background: #fff1d9;
+  color: #9a6400;
+}
+
+.logistics-tag.delivered {
+  background: #e6f6ec;
+  color: #1e7a43;
+}
+
+.logistics-tag.exception {
+  background: #f6e7e6;
+  color: var(--red);
+}
+
+.timeline-item .small.muted {
+  display: block;
+  margin-top: 2px;
+}
+
 .admin-shell {
   display: grid;
   grid-template-columns: 220px 1fr;

@@ -104,8 +104,13 @@ function getOrderByNo(orderNo) {
   const shipmentRow = db.prepare('SELECT * FROM shipments WHERE order_id = ?').get(order.id);
   let shipment = null;
   if (shipmentRow) {
+    const traces = db
+      .prepare('SELECT * FROM shipment_traces WHERE shipment_id = ? ORDER BY created_at DESC, id DESC')
+      .all(shipmentRow.id);
     shipment = {
       ...shipmentRow,
+      companyName: require('./logistics').companyName(shipmentRow.company),
+      traces,
       tracking: (() => {
         try {
           return JSON.parse(shipmentRow.tracking_json || '{}');
@@ -115,7 +120,18 @@ function getOrderByNo(orderNo) {
       })()
     };
   }
-  return { ...order, items, shipment };
+  const history = db
+    .prepare('SELECT * FROM order_operate_history WHERE order_id = ? ORDER BY id ASC')
+    .all(order.id);
+  return { ...order, items, shipment, history };
+}
+
+// 记录订单操作历史（发货、改物流、核销、确认收货等全部留痕）
+function recordHistory(orderId, action, note = '', status = '', operator = '后台管理员') {
+  db.prepare(`
+    INSERT INTO order_operate_history (order_id, operator, action, note, status)
+    VALUES (?, ?, ?, ?, ?)
+  `).run(orderId, operator, action, String(note || '').trim(), String(status || ''));
 }
 
 function createOrder(payload) {
@@ -218,6 +234,7 @@ function markOrderPaid(orderNo, provider, transactionId = '', payload = {}) {
         (order_id, provider, event_id, event_type, payload_json)
       VALUES (?, ?, ?, ?, ?)
     `).run(order.id, provider, transactionId || `${provider}-${orderNo}`, 'paid', JSON.stringify(payload));
+    recordHistory(order.id, '支付成功', `支付方式：${provider}`, 'paid', provider === 'wechat_qr' ? '后台核销' : provider);
 
     return { alreadyPaid: false, order: getOrderByNo(orderNo) };
   });
@@ -267,8 +284,11 @@ function deleteOrder(orderNo) {
         db.prepare('UPDATE products SET stock = stock + ? WHERE id = ?').run(item.quantity, item.product_id);
       }
     }
+    const shipment = db.prepare('SELECT id FROM shipments WHERE order_id = ?').get(order.id);
+    if (shipment) db.prepare('DELETE FROM shipment_traces WHERE shipment_id = ?').run(shipment.id);
     db.prepare('DELETE FROM order_items WHERE order_id = ?').run(order.id);
     db.prepare('DELETE FROM payment_events WHERE order_id = ?').run(order.id);
+    db.prepare('DELETE FROM order_operate_history WHERE order_id = ?').run(order.id);
     db.prepare('DELETE FROM shipments WHERE order_id = ?').run(order.id);
     db.prepare('DELETE FROM orders WHERE id = ?').run(order.id);
   });
@@ -276,31 +296,121 @@ function deleteOrder(orderNo) {
   return order;
 }
 
-function shipOrder(orderNo, company, trackingNo) {
+const LOGISTICS_STATUS = ['shipped', 'in_transit', 'delivered', 'exception'];
+
+function shipOrder(orderNo, company, trackingNo, options = {}) {
   const order = db.prepare('SELECT * FROM orders WHERE order_no = ?').get(orderNo);
   if (!order) throw fail('订单不存在', 404);
   if (order.payment_status !== 'paid') throw fail('未支付订单不能发货');
   if (!company || !trackingNo) throw fail('请填写快递公司和运单号');
 
-  db.prepare(`
-    INSERT INTO shipments (order_id, company, tracking_no)
-    VALUES (?, ?, ?)
-    ON CONFLICT(order_id) DO UPDATE SET
-      company=excluded.company,
-      tracking_no=excluded.tracking_no,
-      status='shipped',
-      shipped_at=datetime('now')
-  `).run(order.id, String(company).trim(), String(trackingNo).trim());
-  db.prepare("UPDATE orders SET status='shipped', updated_at=datetime('now') WHERE id = ?").run(order.id);
+  const note = String(options.note || '').trim();
+  const logisticsStatus = LOGISTICS_STATUS.includes(options.logisticsStatus)
+    ? options.logisticsStatus
+    : 'shipped';
+  const existing = db.prepare('SELECT * FROM shipments WHERE order_id = ?').get(order.id);
+  const isEdit = Boolean(existing);
+
+  const save = db.transaction(() => {
+    db.prepare(`
+      INSERT INTO shipments (order_id, company, tracking_no, status, logistics_status, note)
+      VALUES (?, ?, ?, 'shipped', ?, ?)
+      ON CONFLICT(order_id) DO UPDATE SET
+        company=excluded.company,
+        tracking_no=excluded.tracking_no,
+        logistics_status=excluded.logistics_status,
+        note=excluded.note,
+        status='shipped',
+        updated_at=datetime('now')
+    `).run(order.id, String(company).trim(), String(trackingNo).trim(), logisticsStatus, note);
+    db.prepare("UPDATE orders SET status='shipped', updated_at=datetime('now') WHERE id = ?").run(order.id);
+    recordHistory(
+      order.id,
+      isEdit ? '修改物流' : '发货',
+      `${require('./logistics').companyName(company)} ${String(trackingNo).trim()}${note ? ` · ${note}` : ''}`,
+      'shipped'
+    );
+  });
+  save();
   return getOrderByNo(orderNo);
+}
+
+// 仅修改物流信息，不强制推进订单状态（已发货订单可反复修改）
+function updateShipment(orderNo, updates = {}) {
+  const order = db.prepare('SELECT * FROM orders WHERE order_no = ?').get(orderNo);
+  if (!order) throw fail('订单不存在', 404);
+  const shipment = db.prepare('SELECT * FROM shipments WHERE order_id = ?').get(order.id);
+  if (!shipment) throw fail('该订单尚未发货，请先发货', 404);
+
+  const company = updates.company != null ? String(updates.company).trim() : shipment.company;
+  const trackingNo = updates.trackingNo != null ? String(updates.trackingNo).trim() : shipment.tracking_no;
+  const note = updates.note != null ? String(updates.note).trim() : shipment.note;
+  const logisticsStatus = LOGISTICS_STATUS.includes(updates.logisticsStatus)
+    ? updates.logisticsStatus
+    : shipment.logistics_status;
+  if (!company || !trackingNo) throw fail('请填写快递公司和运单号');
+
+  const save = db.transaction(() => {
+    db.prepare(`
+      UPDATE shipments
+      SET company=?, tracking_no=?, note=?, logistics_status=?, updated_at=datetime('now')
+      WHERE order_id=?
+    `).run(company, trackingNo, note, logisticsStatus, order.id);
+    recordHistory(
+      order.id,
+      '修改物流',
+      `${require('./logistics').companyName(company)} ${trackingNo}${note ? ` · ${note}` : ''} · 状态更新为${logisticsStatus}`,
+      order.status
+    );
+  });
+  save();
+  return getOrderByNo(orderNo);
+}
+
+// 后台手动录入一条物流轨迹节点
+function addShipmentTrace(orderNo, trace = {}) {
+  const order = db.prepare('SELECT * FROM orders WHERE order_no = ?').get(orderNo);
+  if (!order) throw fail('订单不存在', 404);
+  const shipment = db.prepare('SELECT * FROM shipments WHERE order_id = ?').get(order.id);
+  if (!shipment) throw fail('该订单尚未发货，请先发货', 404);
+  const context = String(trace.context || '').trim();
+  if (!context) throw fail('请填写物流动态内容');
+  const time = String(trace.time || '').trim() || new Date().toLocaleString('zh-CN', { hour12: false });
+  const status = String(trace.status || '').trim();
+
+  db.prepare(`
+    INSERT INTO shipment_traces (shipment_id, time, status, context, source)
+    VALUES (?, ?, ?, ?, 'manual')
+  `).run(shipment.id, time, status, context);
+  recordHistory(order.id, '录入物流轨迹', context, order.status);
+  return getOrderByNo(orderNo);
+}
+
+// 用户/后台确认收货：shipped -> completed
+function confirmReceive(orderNo) {
+  const order = db.prepare('SELECT * FROM orders WHERE order_no = ?').get(orderNo);
+  if (!order) throw fail('订单不存在', 404);
+  if (order.payment_status !== 'paid') throw fail('订单未支付，无法确认收货');
+  if (order.status === 'completed') return { alreadyCompleted: true, order: getOrderByNo(orderNo) };
+  if (order.status !== 'shipped') throw fail('订单尚未发货，无法确认收货');
+
+  const save = db.transaction(() => {
+    db.prepare("UPDATE orders SET status='completed', updated_at=datetime('now') WHERE id = ?").run(order.id);
+    db.prepare("UPDATE shipments SET logistics_status='delivered', updated_at=datetime('now') WHERE order_id = ?")
+      .run(order.id);
+    recordHistory(order.id, '确认收货', '订单已完成', 'completed', '客户');
+  });
+  save();
+  return { alreadyCompleted: false, order: getOrderByNo(orderNo) };
 }
 
 function saveTracking(orderNo, tracking) {
   const order = db.prepare('SELECT id FROM orders WHERE order_no = ?').get(orderNo);
   if (!order) return;
-  db.prepare('UPDATE shipments SET tracking_json = ?, status = ? WHERE order_id = ?').run(
+  const status = require('./logistics').normalizeState(tracking && tracking.state);
+  db.prepare('UPDATE shipments SET tracking_json = ?, logistics_status = ? WHERE order_id = ?').run(
     JSON.stringify(tracking || {}),
-    tracking && Array.isArray(tracking.data) && tracking.data.length ? 'shipped' : 'shipped',
+    status || 'shipped',
     order.id
   );
 }
@@ -316,12 +426,13 @@ function dashboardStats() {
   const paidCount = db.prepare("SELECT COUNT(*) AS value FROM orders WHERE payment_status='paid'").get().value;
   const pendingCount = db.prepare("SELECT COUNT(*) AS value FROM orders WHERE status='pending_payment'").get().value;
   const shippedCount = db.prepare("SELECT COUNT(*) AS value FROM orders WHERE status='shipped'").get().value;
+  const completedCount = db.prepare("SELECT COUNT(*) AS value FROM orders WHERE status='completed'").get().value;
   const revenue = db.prepare("SELECT COALESCE(SUM(total_cents),0) AS value FROM orders WHERE payment_status='paid'").get().value;
   const todayRevenue = db.prepare(`
     SELECT COALESCE(SUM(total_cents),0) AS value
     FROM orders WHERE payment_status='paid' AND date(paid_at) = date('now')
   `).get().value;
-  return { productCount, orderCount, paidCount, pendingCount, shippedCount, revenue, todayRevenue };
+  return { productCount, orderCount, paidCount, pendingCount, shippedCount, completedCount, revenue, todayRevenue };
 }
 
 function cancelExpiredOrders() {
@@ -359,6 +470,10 @@ module.exports = {
   confirmQrPayment,
   deleteOrder,
   shipOrder,
+  updateShipment,
+  addShipmentTrace,
+  confirmReceive,
+  recordHistory,
   saveTracking,
   listOrders,
   dashboardStats,

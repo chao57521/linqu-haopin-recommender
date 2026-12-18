@@ -5,7 +5,15 @@ const $ = (selector) => document.querySelector(selector);
 const TAB_META = {
   dashboard: { title: '经营概览', desc: '查看销售与订单概况' },
   products: { title: '商品管理', desc: '上架、下架、编辑商品价格与库存' },
-  orders: { title: '订单与发货', desc: '处理订单、录入运单号、查看支付状态' }
+  orders: { title: '订单与发货', desc: '处理订单、核销收款、发货与确认收货' },
+  logistics: { title: '物流管理', desc: '查看全部发货、修改物流、录入轨迹、跟踪状态' }
+};
+
+const LOGISTICS_TEXT = {
+  shipped: '已发货',
+  in_transit: '运输中',
+  delivered: '已签收',
+  exception: '派送异常'
 };
 
 function escapeHtml(value) {
@@ -81,6 +89,7 @@ function switchTab(tab) {
   if (tab === 'dashboard') loadDashboard();
   if (tab === 'products') loadProducts();
   if (tab === 'orders') loadOrders();
+  if (tab === 'logistics') loadLogistics();
 }
 
 async function loadDashboard() {
@@ -94,6 +103,7 @@ async function loadDashboard() {
         <div class="stat-card"><span>已支付订单</span><strong>${s.paidCount}</strong></div>
         <div class="stat-card"><span>待支付订单</span><strong>${s.pendingCount}</strong></div>
         <div class="stat-card"><span>待发货/已发货</span><strong>${s.shippedCount}</strong></div>
+        <div class="stat-card"><span>已完成订单</span><strong>${s.completedCount || 0}</strong></div>
         <div class="stat-card"><span>在售及全部商品</span><strong>${s.productCount}</strong></div>
       </div>
       <div class="notice">订单创建后锁定库存，30 分钟未支付会自动取消并归还库存。支付回调具备验签与幂等处理。</div>
@@ -144,7 +154,7 @@ async function loadOrders() {
     };
     $('#adminContent').innerHTML = `
       <div class="table-wrap"><table>
-        <thead><tr><th>订单号</th><th>客户</th><th>金额</th><th>支付</th><th>状态</th><th>操作</th></tr></thead>
+        <thead><tr><th>订单号</th><th>客户</th><th>金额</th><th>支付</th><th>状态</th><th>物流</th><th>操作</th></tr></thead>
         <tbody>
           ${data.orders.map((order) => `
             <tr>
@@ -153,16 +163,53 @@ async function loadOrders() {
               <td>${money(order.total_cents)}</td>
               <td>${order.payment_status === 'paid' ? '已支付' : (order.status === 'awaiting_confirmation' ? '待核销' : '未支付')}<div class="small muted">${escapeHtml(order.payment_method === 'wechat_qr' ? '微信收款码' : order.payment_method)}</div></td>
               <td><span class="status-pill ${escapeHtml(order.status)}">${statusText[order.status] || order.status}</span></td>
+              <td>${order.shipment ? `<span class="logistics-tag ${escapeHtml(order.shipment.logistics_status || 'shipped')}">${LOGISTICS_TEXT[order.shipment.logistics_status] || '已发货'}</span><div class="small muted">${escapeHtml(order.shipment.companyName || order.shipment.company)}</div>` : '<span class="small muted">未发货</span>'}</td>
               <td><div class="table-actions">
                 <button class="btn btn-ghost btn-small" data-order-detail="${escapeHtml(order.order_no)}" type="button">详情</button>
                 <button class="btn btn-ghost btn-small" data-delete-order="${escapeHtml(order.order_no)}" type="button">删除</button>
                 ${order.payment_method === 'wechat_qr' && order.payment_status !== 'paid' ? `<button class="btn btn-primary btn-small" data-confirm="${escapeHtml(order.order_no)}" type="button">确认收款</button>` : ''}
-                ${order.payment_status === 'paid' ? `<button class="btn btn-primary btn-small" data-ship="${escapeHtml(order.order_no)}" type="button">${order.shipment ? '修改物流' : '发货'}</button>` : ''}
+                ${order.payment_status === 'paid' && order.status !== 'completed' ? `<button class="btn btn-primary btn-small" data-ship="${escapeHtml(order.order_no)}" type="button">${order.shipment ? '修改物流' : '发货'}</button>` : ''}
+                ${order.status === 'shipped' ? `<button class="btn btn-ghost btn-small" data-receive="${escapeHtml(order.order_no)}" type="button">确认收货</button>` : ''}
               </div></td>
             </tr>
           `).join('')}
         </tbody>
       </table></div>
+    `;
+  } catch (error) {
+    $('#adminContent').innerHTML = `<div class="notice">${escapeHtml(error.message)}</div>`;
+  }
+}
+
+async function loadLogistics() {
+  try {
+    const data = await api('/api/admin/orders');
+    const shipped = data.orders.filter((order) => order.shipment);
+    $('#adminContent').innerHTML = `
+      <div class="notice">共 ${shipped.length} 笔已发货订单。点击「修改物流」可更正快递公司、运单号、状态与备注；点击「轨迹」可录入物流动态，客户在订单页即可看到。</div>
+      ${shipped.length === 0 ? '<div class="notice">暂无已发货订单。发货后在「订单与发货」中录入运单号即可。</div>' : `
+      <div class="table-wrap"><table>
+        <thead><tr><th>订单号</th><th>收货人</th><th>快递 / 单号</th><th>物流状态</th><th>轨迹数</th><th>操作</th></tr></thead>
+        <tbody>
+          ${shipped.map((order) => {
+            const s = order.shipment;
+            return `
+            <tr>
+              <td><strong>${escapeHtml(order.order_no)}</strong></td>
+              <td>${escapeHtml(order.customer_name)}<div class="small muted">${escapeHtml(order.phone)}</div></td>
+              <td>${escapeHtml(s.companyName || s.company)}<div class="small muted">${escapeHtml(s.tracking_no)}</div></td>
+              <td><span class="logistics-tag ${escapeHtml(s.logistics_status || 'shipped')}">${LOGISTICS_TEXT[s.logistics_status] || '已发货'}</span></td>
+              <td>${(s.traces || []).length}</td>
+              <td><div class="table-actions">
+                <button class="btn btn-ghost btn-small" data-ship="${escapeHtml(order.order_no)}" type="button">修改物流</button>
+                <button class="btn btn-ghost btn-small" data-trace="${escapeHtml(order.order_no)}" type="button">轨迹</button>
+                <button class="btn btn-ghost btn-small" data-order-detail="${escapeHtml(order.order_no)}" type="button">详情</button>
+                ${order.status === 'shipped' ? `<button class="btn btn-ghost btn-small" data-receive="${escapeHtml(order.order_no)}" type="button">确认收货</button>` : ''}
+              </div></td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table></div>`}
     `;
   } catch (error) {
     $('#adminContent').innerHTML = `<div class="notice">${escapeHtml(error.message)}</div>`;
@@ -276,8 +323,29 @@ function showOrderDetail(order) {
     `).join('')}
     <div class="order-line"><span>合计</span><strong>${money(order.total_cents)}</strong></div>
     ${order.shipment ? `
-      <div class="order-line"><span>物流</span><span>${escapeHtml(order.shipment.company)} ${escapeHtml(order.shipment.tracking_no)}</span></div>
+      <div class="order-line"><span>物流</span><span>${escapeHtml(order.shipment.companyName || order.shipment.company)} ${escapeHtml(order.shipment.tracking_no)}</span></div>
+      <div class="order-line"><span>物流状态</span><span class="logistics-tag ${escapeHtml(order.shipment.logistics_status || 'shipped')}">${LOGISTICS_TEXT[order.shipment.logistics_status] || '已发货'}</span></div>
+      ${order.shipment.note ? `<div class="order-line"><span>物流备注</span><span>${escapeHtml(order.shipment.note)}</span></div>` : ''}
+      ${(order.shipment.traces || []).length ? `
+        <div style="margin-top:14px"><strong>物流轨迹</strong></div>
+        <div class="timeline">
+          ${order.shipment.traces.map((t) => `
+            <div class="timeline-item"><strong>${escapeHtml(t.time)} ${escapeHtml(t.status || '')}</strong>${escapeHtml(t.context)}</div>
+          `).join('')}
+        </div>
+      ` : ''}
     ` : ''}
+    <div style="margin-top:14px"><strong>操作记录</strong></div>
+    <div class="timeline">
+      ${(order.history || []).map((h) => `
+        <div class="timeline-item"><strong>${escapeHtml(h.action)} · ${escapeHtml(h.operator)}</strong><span class="small muted">${escapeHtml(h.created_at)}</span>${h.note ? `<div>${escapeHtml(h.note)}</div>` : ''}</div>
+      `).join('') || '<div class="small muted">暂无操作记录</div>'}
+    </div>
+    <div class="table-actions" style="margin-top:18px">
+      ${order.payment_status === 'paid' && order.status !== 'completed' ? `<button class="btn btn-primary btn-small" data-ship="${escapeHtml(order.order_no)}" type="button">${order.shipment ? '修改物流' : '发货'}</button>` : ''}
+      ${order.shipment ? `<button class="btn btn-ghost btn-small" data-trace="${escapeHtml(order.order_no)}" type="button">录入轨迹</button>` : ''}
+      ${order.status === 'shipped' ? `<button class="btn btn-ghost btn-small" data-receive="${escapeHtml(order.order_no)}" type="button">确认收货</button>` : ''}
+    </div>
   `;
   openModal('orderDetailModal');
 }
@@ -317,11 +385,13 @@ document.addEventListener('DOMContentLoaded', async () => {
   initEditor();
   $('#addProductButton').addEventListener('click', () => openProductForm());
 
-  $('#adminContent').addEventListener('click', async (event) => {
+  document.addEventListener('click', async (event) => {
     const edit = event.target.closest('[data-edit]');
     const toggle = event.target.closest('[data-toggle]');
     const remove = event.target.closest('[data-delete]');
     const ship = event.target.closest('[data-ship]');
+    const trace = event.target.closest('[data-trace]');
+    const receive = event.target.closest('[data-receive]');
     const confirm = event.target.closest('[data-confirm]');
     const deleteOrder = event.target.closest('[data-delete-order]');
     const detail = event.target.closest('[data-order-detail]');
@@ -374,8 +444,44 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     if (ship) {
-      $('#shipForm').elements.orderNo.value = ship.dataset.ship;
+      const orderNo = ship.dataset.ship;
+      const data = await api('/api/admin/orders');
+      const order = data.orders.find((item) => item.order_no === orderNo);
+      const form = $('#shipForm');
+      form.reset();
+      form.elements.orderNo.value = orderNo;
+      const isEdit = Boolean(order && order.shipment);
+      form.elements.mode.value = isEdit ? 'edit' : 'ship';
+      $('#shipModalTitle').textContent = isEdit ? '修改物流信息' : '填写物流信息';
+      $('#shipSubmitButton').textContent = isEdit ? '保存修改' : '确认发货';
+      if (isEdit) {
+        form.elements.company.value = order.shipment.company;
+        form.elements.trackingNo.value = order.shipment.tracking_no;
+        form.elements.logisticsStatus.value = order.shipment.logistics_status || 'shipped';
+        form.elements.note.value = order.shipment.note || '';
+      }
       openModal('shipModal');
+    }
+
+    if (trace) {
+      $('#traceForm').reset();
+      $('#traceForm').elements.orderNo.value = trace.dataset.trace;
+      openModal('traceModal');
+    }
+
+    if (receive) {
+      if (!window.confirm('确认已收到货？订单将标记为已完成。')) return;
+      try {
+        await api(`/api/admin/orders/${encodeURIComponent(receive.dataset.receive)}/receive`, {
+          method: 'POST',
+          body: '{}'
+        });
+        closeModal('orderDetailModal');
+        await loadOrders();
+        toast('订单已完成');
+      } catch (error) {
+        toast(error.message);
+      }
     }
 
     if (detail) {
@@ -416,14 +522,45 @@ document.addEventListener('DOMContentLoaded', async () => {
   $('#shipForm').addEventListener('submit', async (event) => {
     event.preventDefault();
     const values = Object.fromEntries(new FormData(event.currentTarget).entries());
+    const payload = {
+      company: values.company,
+      trackingNo: values.trackingNo,
+      logisticsStatus: values.logisticsStatus,
+      note: values.note
+    };
     try {
-      await api(`/api/admin/orders/${encodeURIComponent(values.orderNo)}/ship`, {
-        method: 'POST',
-        body: JSON.stringify({ company: values.company, trackingNo: values.trackingNo })
+      const isEdit = values.mode === 'edit';
+      await api(`/api/admin/orders/${encodeURIComponent(values.orderNo)}/${isEdit ? 'logistics' : 'ship'}`, {
+        method: isEdit ? 'PUT' : 'POST',
+        body: JSON.stringify(payload)
       });
       closeModal('shipModal');
-      await loadOrders();
-      toast('发货信息已保存');
+      closeModal('orderDetailModal');
+      const activeTab = document.querySelector('.admin-sidebar nav button.active');
+      const tab = activeTab ? activeTab.dataset.tab : 'orders';
+      if (tab === 'logistics') await loadLogistics();
+      else await loadOrders();
+      toast(isEdit ? '物流信息已更新' : '发货信息已保存');
+    } catch (error) {
+      toast(error.message);
+    }
+  });
+
+  $('#traceForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const values = Object.fromEntries(new FormData(event.currentTarget).entries());
+    try {
+      await api(`/api/admin/orders/${encodeURIComponent(values.orderNo)}/traces`, {
+        method: 'POST',
+        body: JSON.stringify({ time: values.time, status: values.status, context: values.context })
+      });
+      closeModal('traceModal');
+      closeModal('orderDetailModal');
+      const activeTab = document.querySelector('.admin-sidebar nav button.active');
+      const tab = activeTab ? activeTab.dataset.tab : 'logistics';
+      if (tab === 'logistics') await loadLogistics();
+      else await loadOrders();
+      toast('物流轨迹已添加');
     } catch (error) {
       toast(error.message);
     }
