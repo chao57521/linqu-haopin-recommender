@@ -4,7 +4,17 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>后台管理 - 临朐好品推荐官</title>
-  <link rel="stylesheet" href="/styles.css">
+    <script>
+    (function () {
+      var KEY = 'lq_sharecode', code = '';
+      try { code = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
+      if (code) { try { sessionStorage.setItem(KEY, code); } catch (e) {} }
+      else { try { code = sessionStorage.getItem(KEY) || ''; } catch (e) {} }
+      window.__LQ_SHARE_CODE__ = code;
+      window.__LQ_QUERY__ = code ? '?sharecode=' + encodeURIComponent(code) : '';
+      document.write('<link rel="stylesheet" href="/styles.css' + window.__LQ_QUERY__ + '">');
+    })();
+  </script>
 </head>
 <body>
   <div class="login-page" id="loginPage">
@@ -261,7 +271,12 @@
     </div>
   </div>
 
-  <script src="/sharecode.js"></script>
-  <script src="/admin.js" defer></script>
+  <script>
+    (function () {
+      var q = window.__LQ_QUERY__ || '';
+      document.write('<script src="/sharecode.js' + q + '"><\/script>');
+      document.write('<script src="/admin.js' + q + '" defer><\/script>');
+    })();
+  </script>
 </body>
 </html>

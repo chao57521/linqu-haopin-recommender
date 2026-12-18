@@ -5,7 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>商品详情 - 临朐好品推荐官</title>
   <meta name="description" content="临朐好品推荐官商品详情，查看图文详情、视频介绍并下单。">
-  <link rel="stylesheet" href="/styles.css">
+    <script>
+    (function () {
+      var KEY = 'lq_sharecode', code = '';
+      try { code = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
+      if (code) { try { sessionStorage.setItem(KEY, code); } catch (e) {} }
+      else { try { code = sessionStorage.getItem(KEY) || ''; } catch (e) {} }
+      window.__LQ_SHARE_CODE__ = code;
+      window.__LQ_QUERY__ = code ? '?sharecode=' + encodeURIComponent(code) : '';
+      document.write('<link rel="stylesheet" href="/styles.css' + window.__LQ_QUERY__ + '">');
+    })();
+  </script>
 </head>
 <body>
   <header class="site-header">
@@ -71,8 +81,13 @@
   </div>
 
   <datalist id="provinceList"></datalist>
-  <script src="/sharecode.js"></script>
-  <script src="/app.js" defer></script>
-  <script src="/product.js" defer></script>
+  <script>
+    (function () {
+      var q = window.__LQ_QUERY__ || '';
+      document.write('<script src="/sharecode.js' + q + '"><\/script>');
+      document.write('<script src="/app.js' + q + '" defer><\/script>');
+      document.write('<script src="/product.js' + q + '" defer><\/script>');
+    })();
+  </script>
 </body>
 </html>

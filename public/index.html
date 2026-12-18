@@ -6,7 +6,17 @@
   <title>临朐好品推荐官 | 山东临朐特产精选</title>
   <meta name="description" content="临朐好品推荐官，精选临朐山楂条、板栗仁等地方好物，支持微信支付、支付宝与物流查询。">
   <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
-  <link rel="stylesheet" href="/styles.css">
+    <script>
+    (function () {
+      var KEY = 'lq_sharecode', code = '';
+      try { code = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
+      if (code) { try { sessionStorage.setItem(KEY, code); } catch (e) {} }
+      else { try { code = sessionStorage.getItem(KEY) || ''; } catch (e) {} }
+      window.__LQ_SHARE_CODE__ = code;
+      window.__LQ_QUERY__ = code ? '?sharecode=' + encodeURIComponent(code) : '';
+      document.write('<link rel="stylesheet" href="/styles.css' + window.__LQ_QUERY__ + '">');
+    })();
+  </script>
 </head>
 <body>
   <header class="site-header">
@@ -134,7 +144,12 @@
     </div>
   </div>
 
-  <script src="/sharecode.js"></script>
-  <script src="/app.js" defer></script>
+  <script>
+    (function () {
+      var q = window.__LQ_QUERY__ || '';
+      document.write('<script src="/sharecode.js' + q + '"><\/script>');
+      document.write('<script src="/app.js' + q + '" defer><\/script>');
+    })();
+  </script>
 </body>
 </html>
