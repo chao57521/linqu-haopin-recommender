@@ -6,7 +6,9 @@ const CART_KEY = 'lqhp_cart';
 const state = {
   products: [],
   cart: loadCart(),
-  pollTimer: null
+  pollTimer: null,
+  shippingQuote: null,
+  selectedTemplateId: 0
 };
 
 function loadCart() {
@@ -51,27 +53,38 @@ function toast(message) {
   setTimeout(() => node.remove(), 2800);
 }
 
+// 安全绑定：元素不存在时静默跳过，使同一脚本可用于首页与商品详情页
+function on(selector, event, handler) {
+  const el = typeof selector === 'string' ? $(selector) : selector;
+  if (el) el.addEventListener(event, handler);
+}
+
 function setOverlay(show) {
-  $('#overlay').classList.toggle('show', Boolean(show));
+  const overlay = $('#overlay');
+  if (overlay) overlay.classList.toggle('show', Boolean(show));
 }
 
 function openDrawer() {
-  $('#cartDrawer').classList.add('show');
+  const drawer = $('#cartDrawer');
+  if (drawer) drawer.classList.add('show');
   setOverlay(true);
 }
 
 function closeDrawer() {
-  $('#cartDrawer').classList.remove('show');
-  setOverlay(false);
+  const drawer = $('#cartDrawer');
+  if (drawer) drawer.classList.remove('show');
+  if (!$('.drawer.show') && !document.querySelector('.modal.show')) setOverlay(false);
 }
 
 function openModal(id) {
-  $(id).classList.add('show');
+  const modal = $(id);
+  if (modal) modal.classList.add('show');
   setOverlay(true);
 }
 
 function closeModal(id) {
-  $(id).classList.remove('show');
+  const modal = $(id);
+  if (modal) modal.classList.remove('show');
   if (!$('.drawer.show') && !document.querySelector('.modal.show')) setOverlay(false);
 }
 
@@ -83,12 +96,14 @@ async function loadProducts() {
     state.products = data.products || [];
     renderProducts();
   } catch (error) {
-    $('#productGrid').innerHTML = `<div class="notice">${escapeHtml(error.message)}</div>`;
+    const grid = $('#productGrid');
+    if (grid) grid.innerHTML = `<div class="notice">${escapeHtml(error.message)}</div>`;
   }
 }
 
 function renderProducts() {
   const grid = $('#productGrid');
+  if (!grid) return;
   if (state.products.length === 0) {
     grid.innerHTML = '<div class="notice">暂时没有上架商品，请稍后再来。</div>';
     return;
@@ -110,7 +125,7 @@ function renderProducts() {
         <div class="product-actions" style="justify-content:space-between;align-items:center">
           <span class="muted small">库存 ${Number(product.stock)} 份</span>
           <div class="product-actions">
-            <button class="btn btn-ghost btn-small" data-detail="${escapeHtml(product.slug)}" type="button">详情</button>
+            <a class="btn btn-ghost btn-small" href="/product.html?slug=${encodeURIComponent(product.slug)}">详情</a>
             <button class="btn btn-primary btn-small" data-add="${Number(product.id)}" type="button">加入购物车</button>
           </div>
         </div>
@@ -142,14 +157,17 @@ function addToCart(productId, quantity = 1) {
 
 function renderCart() {
   const items = state.cart;
-  const count = items.reduce((sum, item) => sum + item.quantity, 0);
-  $('#cartCount').textContent = String(count);
+  const countNode = $('#cartCount');
+  if (countNode) countNode.textContent = String(items.reduce((sum, item) => sum + item.quantity, 0));
+  const cartItems = $('#cartItems');
+  if (!cartItems) return;
   if (items.length === 0) {
-    $('#cartItems').innerHTML = '<p class="muted">购物车还是空的，去挑几份家乡好品吧。</p>';
-    $('#cartTotal').textContent = money(0);
+    cartItems.innerHTML = '<p class="muted">购物车还是空的，去挑几份家乡好品吧。</p>';
+    const total = $('#cartTotal');
+    if (total) total.textContent = money(0);
     return;
   }
-  $('#cartItems').innerHTML = items.map((item) => `
+  cartItems.innerHTML = items.map((item) => `
     <div class="cart-line">
       <img src="${escapeHtml(item.image_url)}" alt="">
       <div>
@@ -165,32 +183,8 @@ function renderCart() {
     </div>
   `).join('');
   const subtotal = items.reduce((sum, item) => sum + item.price_cents * item.quantity, 0);
-  $('#cartTotal').textContent = money(subtotal);
-}
-
-function showProductDetail(slug) {
-  const product = state.products.find((item) => item.slug === slug);
-  if (!product) return;
-  $('#productModalBody').innerHTML = `
-    <div class="product-media" style="border-radius:14px">
-      <img src="${escapeHtml(product.image_url)}" alt="${escapeHtml(product.name)}">
-    </div>
-    <div style="margin-top:16px">
-      <div class="product-title-row">
-        <h3>${escapeHtml(product.name)}</h3>
-        <div class="product-price">${money(product.price_cents)}
-          ${product.original_price_cents ? `<span class="original-price">${money(product.original_price_cents)}</span>` : ''}
-        </div>
-      </div>
-      <div class="badges" style="margin-top:12px">
-        ${(product.badges || []).map((badge) => `<span class="badge">${escapeHtml(badge)}</span>`).join('')}
-      </div>
-      <div class="rich-content">${renderDescription(product.description)}</div>
-      <p class="small muted">产地：${escapeHtml(product.origin)} · 净含量：${Number(product.weight_g)}克 · 库存：${Number(product.stock)}份</p>
-      <button class="btn btn-primary" data-add-detail="${Number(product.id)}" type="button" style="width:100%;margin-top:10px">加入购物车</button>
-    </div>
-  `;
-  openModal('#productModal');
+  const total = $('#cartTotal');
+  if (total) total.textContent = money(subtotal);
 }
 
 function redirectToOrder(orderNo, phone) {
@@ -238,7 +232,7 @@ function showPaymentResult(result, order, phone) {
       </div>
     `;
     openModal('#payModal');
-    const claim = async () => {
+    on('#qrClaimButton', 'click', async () => {
       const button = $('#qrClaimButton');
       button.disabled = true;
       button.textContent = '提交中…';
@@ -258,8 +252,7 @@ function showPaymentResult(result, order, phone) {
         button.disabled = false;
         button.textContent = '我已完成付款';
       }
-    };
-    $('#qrClaimButton').addEventListener('click', claim);
+    });
     return;
   }
   if (result.mode === 'qr') {
@@ -286,7 +279,7 @@ function showPaymentResult(result, order, phone) {
       <button class="btn btn-primary" id="demoPayButton" type="button" style="width:100%">确认支付成功</button>
     `;
     openModal('#payModal');
-    $('#demoPayButton').addEventListener('click', async () => {
+    on('#demoPayButton', 'click', async () => {
       const response = await fetch('/api/pay/demo/confirm', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -311,6 +304,7 @@ function showPaymentResult(result, order, phone) {
 function renderLookupResult(order) {
   const statusText = {
     pending_payment: '待支付',
+    awaiting_confirmation: '待核销',
     paid: '已支付，待发货',
     shipped: '已发货',
     completed: '已完成',
@@ -323,7 +317,7 @@ function renderLookupResult(order) {
       <div class="order-line"><span>支付状态</span><strong>${order.payment_status === 'paid' ? '已支付' : '未支付'}</strong></div>
       <div class="order-line"><span>商品</span><span>${order.items.map((item) => `${escapeHtml(item.name_snapshot)} x ${item.quantity}`).join('，')}</span></div>
       <div class="order-line"><span>订单金额</span><strong>${money(order.total_cents)}</strong></div>
-      ${order.shipment ? `<div class="order-line"><span>物流</span><span>${escapeHtml(order.shipment.company)} ${escapeHtml(order.shipment.tracking_no)}</span></div>` : ''}
+      ${order.shipment ? `<div class="order-line"><span>物流</span><span>${escapeHtml(order.shipment.companyName || order.shipment.company)} ${escapeHtml(order.shipment.tracking_no)}</span></div>` : ''}
       <a class="btn btn-ghost btn-small" style="margin-top:14px" href="/order.html?orderNo=${encodeURIComponent(order.order_no)}&phone=${encodeURIComponent(order.phone)}">查看完整订单</a>
     </div>
   `;
@@ -346,88 +340,68 @@ async function lookupOrder() {
   }
 }
 
-document.addEventListener('DOMContentLoaded', () => {
-  loadProducts();
-  renderCart();
+// 运费试算：结算页根据省份和购物车实时计算
+async function refreshShippingQuote() {
+  const box = $('#shippingQuote');
+  if (!box) return;
+  const province = ($('[name="province"]') || {}).value || '';
+  if (state.cart.length === 0) {
+    box.innerHTML = '';
+    return;
+  }
+  try {
+    const response = await fetch('/api/shipping/quote', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: state.cart, province })
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || '运费试算失败');
+    state.shippingQuote = data;
+    if (!state.selectedTemplateId) state.selectedTemplateId = data.recommended.templateId;
+    const chosen = data.templates.find((t) => t.id === state.selectedTemplateId) || data.recommended;
+    box.innerHTML = `
+      <div class="quote-head"><strong>运费试算</strong><span>商品小计 ${money(data.subtotalCents)}</span></div>
+      <div class="quote-templates">
+        ${data.templates.map((t) => `
+          <label class="quote-option ${t.id === chosen.id ? 'active' : ''}">
+            <input type="radio" name="shipping_template" value="${t.id}" ${t.id === chosen.id ? 'checked' : ''}>
+            <span>${escapeHtml(t.name)}</span>
+            <strong>${t.feeCents === 0 ? '免运费' : money(t.feeCents)}</strong>
+          </label>
+        `).join('')}
+      </div>
+      <div class="quote-detail">${escapeHtml(chosen.detail || '')} · 选择运费模板后按此计费</div>
+    `;
+    box.querySelectorAll('input[name="shipping_template"]').forEach((input) => {
+      input.addEventListener('change', () => {
+        state.selectedTemplateId = Number(input.value);
+        refreshShippingQuote();
+      });
+    });
+  } catch (error) {
+    box.innerHTML = `<div class="small muted">运费试算暂不可用：${escapeHtml(error.message)}</div>`;
+  }
+}
 
-  $('#heroShop').addEventListener('click', () => {
-    document.getElementById('products').scrollIntoView({ behavior: 'smooth' });
-  });
-  $('#cartButton').addEventListener('click', openDrawer);
-  $('#closeCart').addEventListener('click', closeDrawer);
-  $('#overlay').addEventListener('click', () => {
-    closeDrawer();
-    document.querySelectorAll('.modal.show').forEach((node) => node.classList.remove('show'));
-    if (state.pollTimer) clearInterval(state.pollTimer);
-    setOverlay(false);
-  });
-
-  $('#productGrid').addEventListener('click', (event) => {
-    const add = event.target.closest('[data-add]');
-    const detail = event.target.closest('[data-detail]');
-    if (add) addToCart(Number(add.dataset.add));
-    if (detail) showProductDetail(detail.dataset.detail);
-  });
-
-  $('#cartItems').addEventListener('click', (event) => {
-    const inc = event.target.closest('[data-inc]');
-    const dec = event.target.closest('[data-dec]');
-    const remove = event.target.closest('[data-remove]');
-    if (inc) addToCart(Number(inc.dataset.inc));
-    if (dec) {
-      const item = state.cart.find((entry) => entry.productId === Number(dec.dataset.dec));
-      if (item && item.quantity > 1) item.quantity -= 1;
-      else state.cart = state.cart.filter((entry) => entry.productId !== Number(dec.dataset.dec));
-      saveCart();
-    }
-    if (remove) {
-      state.cart = state.cart.filter((entry) => entry.productId !== Number(remove.dataset.remove));
-      saveCart();
-    }
-  });
-
-  $('#closeProductModal').addEventListener('click', () => closeModal('#productModal'));
-  $('#productModalBody').addEventListener('click', (event) => {
-    const button = event.target.closest('[data-add-detail]');
-    if (button) {
-      addToCart(Number(button.dataset.addDetail));
-      closeModal('#productModal');
-      openDrawer();
-    }
-  });
-
-  $('#goCheckout').addEventListener('click', () => {
-    if (state.cart.length === 0) {
-      toast('购物车为空');
-      return;
-    }
-    closeDrawer();
-    openModal('#checkoutModal');
-  });
-  $('#closeCheckout').addEventListener('click', () => closeModal('#checkoutModal'));
-  $('#closePayModal').addEventListener('click', () => {
-    closeModal('#payModal');
-    if (state.pollTimer) clearInterval(state.pollTimer);
-  });
-
-  $('#checkoutForm').addEventListener('submit', async (event) => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const values = Object.fromEntries(new FormData(form).entries());
-    const phone = String(values.phone || '').trim();
-    if (!/^1[3-9]\d{9}$/.test(phone)) {
-      toast('请填写正确的手机号');
-      return;
-    }
-    const submitButton = form.querySelector('button[type="submit"]');
-    submitButton.disabled = true;
-    submitButton.textContent = '提交中...';
+function submitOrder(form) {
+  const values = Object.fromEntries(new FormData(form).entries());
+  const phone = String(values.phone || '').trim();
+  if (!/^1[3-9]\d{9}$/.test(phone)) {
+    toast('请填写正确的手机号');
+    return;
+  }
+  const submitButton = form.querySelector('button[type="submit"]');
+  submitButton.disabled = true;
+  submitButton.textContent = '提交中...';
+  (async () => {
     try {
       const orderResponse = await fetch('/api/orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...values,
+          shipping_template_id: state.selectedTemplateId,
           items: state.cart.map((item) => ({ productId: item.productId, quantity: item.quantity }))
         })
       });
@@ -454,7 +428,78 @@ document.addEventListener('DOMContentLoaded', () => {
       submitButton.disabled = false;
       submitButton.textContent = '提交订单并支付';
     }
+  })();
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  loadProducts();
+  renderCart();
+
+  on('#heroShop', 'click', () => {
+    const products = document.getElementById('products');
+    if (products) products.scrollIntoView({ behavior: 'smooth' });
+  });
+  on('#cartButton', 'click', openDrawer);
+  on('#closeCart', 'click', closeDrawer);
+  on('#overlay', 'click', () => {
+    const drawer = $('#cartDrawer');
+    if (drawer) drawer.classList.remove('show');
+    document.querySelectorAll('.modal.show').forEach((node) => node.classList.remove('show'));
+    if (state.pollTimer) clearInterval(state.pollTimer);
+    setOverlay(false);
   });
 
-  $('#lookupButton').addEventListener('click', lookupOrder);
+  on('#productGrid', 'click', (event) => {
+    const add = event.target.closest('[data-add]');
+    if (add) addToCart(Number(add.dataset.add));
+  });
+
+  on('#cartItems', 'click', (event) => {
+    const inc = event.target.closest('[data-inc]');
+    const dec = event.target.closest('[data-dec]');
+    const remove = event.target.closest('[data-remove]');
+    if (inc) addToCart(Number(inc.dataset.inc));
+    if (dec) {
+      const item = state.cart.find((entry) => entry.productId === Number(dec.dataset.dec));
+      if (item && item.quantity > 1) item.quantity -= 1;
+      else state.cart = state.cart.filter((entry) => entry.productId !== Number(dec.dataset.dec));
+      saveCart();
+    }
+    if (remove) {
+      state.cart = state.cart.filter((entry) => entry.productId !== Number(remove.dataset.remove));
+      saveCart();
+    }
+  });
+
+  on('#goCheckout', 'click', () => {
+    if (state.cart.length === 0) {
+      toast('购物车为空');
+      return;
+    }
+    closeDrawer();
+    openModal('#checkoutModal');
+    refreshShippingQuote();
+  });
+  on('#closeCheckout', 'click', () => closeModal('#checkoutModal'));
+  on('#closePayModal', 'click', () => {
+    closeModal('#payModal');
+    if (state.pollTimer) clearInterval(state.pollTimer);
+  });
+
+  on('[name="province"]', 'change', refreshShippingQuote);
+  on('[name="province"]', 'blur', refreshShippingQuote);
+
+  on('#checkoutForm', 'submit', (event) => {
+    event.preventDefault();
+    submitOrder(event.currentTarget);
+  });
+
+  on('#lookupButton', 'click', lookupOrder);
+
+  // 供商品详情页复用的公共 API
+  window.LQAPP = {
+    state, $, money, escapeHtml, renderDescription, toast, on,
+    openModal, closeModal, openDrawer, closeDrawer, addToCart, saveCart,
+    refreshShippingQuote, showPaymentResult, finishPaid, startPolling
+  };
 });

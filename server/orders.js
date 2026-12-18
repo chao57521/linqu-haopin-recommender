@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const { db } = require('./db');
 const { sanitizeHtml } = require('./sanitize');
+const shipping = require('./shipping');
 
 function fail(message, statusCode = 400) {
   const error = new Error(message);
@@ -25,9 +26,22 @@ function parseBadges(value) {
   }
 }
 
+function getMedia(productId) {
+  return db.prepare(
+    'SELECT id, type, url, sort_order FROM product_media WHERE product_id = ? ORDER BY sort_order ASC, id ASC'
+  ).all(productId);
+}
+
 function productRow(row) {
   if (!row) return null;
-  return { ...row, badges: parseBadges(row.badges) };
+  const media = getMedia(row.id);
+  return {
+    ...row,
+    badges: parseBadges(row.badges),
+    media,
+    images: media.filter((item) => item.type === 'image').map((item) => item.url),
+    video: media.find((item) => item.type === 'video') || null
+  };
 }
 
 function listProducts(onlyOn = true) {
@@ -57,6 +71,7 @@ function saveProduct(input) {
     origin: String(input.origin || '山东潍坊临朐').trim(),
     weight_g: Number(input.weight_g || 0),
     badges: JSON.stringify(Array.isArray(input.badges) ? input.badges : []),
+    shipping_template_id: Number(input.shipping_template_id || 0),
     status: input.status === 'off' ? 'off' : 'on'
   };
 
@@ -64,34 +79,59 @@ function saveProduct(input) {
   if (!Number.isInteger(data.price_cents) || data.price_cents < 0) throw fail('售价必须为非负整数分');
   if (!Number.isInteger(data.stock) || data.stock < 0) throw fail('库存必须为非负整数');
 
-  if (input.id) {
-    db.prepare(`
-      UPDATE products SET
-        slug=@slug, name=@name, subtitle=@subtitle, description=@description,
-        price_cents=@price_cents, original_price_cents=@original_price_cents,
-        stock=@stock, category=@category, image_url=@image_url, origin=@origin,
-        weight_g=@weight_g, badges=@badges, status=@status,
-        updated_at=datetime('now')
-      WHERE id=@id
-    `).run({ ...data, id: Number(input.id) });
-    return getProductById(Number(input.id));
-  }
+  // 校验图库：最多 5 张图片 + 1 个视频
+  const media = Array.isArray(input.media) ? input.media : [];
+  const images = media.filter((item) => item && item.type === 'image' && item.url).slice(0, 5);
+  const videos = media.filter((item) => item && item.type === 'video' && item.url).slice(0, 1);
 
-  const result = db.prepare(`
-    INSERT INTO products
-      (slug, name, subtitle, description, price_cents, original_price_cents, stock,
-       category, image_url, origin, weight_g, badges, status)
-    VALUES
-      (@slug, @name, @subtitle, @description, @price_cents, @original_price_cents, @stock,
-       @category, @image_url, @origin, @weight_g, @badges, @status)
-  `).run(data);
-  return getProductById(Number(result.lastInsertRowid));
+  const save = db.transaction(() => {
+    let productId;
+    if (input.id) {
+      productId = Number(input.id);
+      db.prepare(`
+        UPDATE products SET
+          slug=@slug, name=@name, subtitle=@subtitle, description=@description,
+          price_cents=@price_cents, original_price_cents=@original_price_cents,
+          stock=@stock, category=@category, image_url=@image_url, origin=@origin,
+          weight_g=@weight_g, badges=@badges, shipping_template_id=@shipping_template_id, status=@status,
+          updated_at=datetime('now')
+        WHERE id=@id
+      `).run({ ...data, id: productId });
+    } else {
+      const result = db.prepare(`
+        INSERT INTO products
+          (slug, name, subtitle, description, price_cents, original_price_cents, stock,
+           category, image_url, origin, weight_g, badges, shipping_template_id, status)
+        VALUES
+          (@slug, @name, @subtitle, @description, @price_cents, @original_price_cents, @stock,
+           @category, @image_url, @origin, @weight_g, @badges, @shipping_template_id, @status)
+      `).run(data);
+      productId = Number(result.lastInsertRowid);
+    }
+
+    // 只有显式传了 media 才替换图库，避免局部更新（如上下架）清空图库
+    if (Array.isArray(input.media)) {
+      db.prepare('DELETE FROM product_media WHERE product_id = ?').run(productId);
+      const insertMedia = db.prepare(`
+        INSERT INTO product_media (product_id, type, url, sort_order) VALUES (?, ?, ?, ?)
+      `);
+      images.forEach((item, index) => insertMedia.run(productId, 'image', String(item.url).trim(), index));
+      videos.forEach((item, index) => insertMedia.run(productId, 'video', String(item.url).trim(), index));
+    }
+    return productId;
+  });
+
+  return getProductById(save());
 }
 
 function deleteProduct(id) {
   const product = getProductById(id);
   if (!product) throw fail('商品不存在', 404);
-  db.prepare('DELETE FROM products WHERE id = ?').run(id);
+  const remove = db.transaction(() => {
+    db.prepare('DELETE FROM product_media WHERE product_id = ?').run(id);
+    db.prepare('DELETE FROM products WHERE id = ?').run(id);
+  });
+  remove();
   return product;
 }
 
@@ -180,19 +220,32 @@ function createOrder(payload) {
       });
     }
 
-    const shippingFee = subtotal >= 9900 ? 0 : 800;
+    const province = String(payload.province || '').trim();
+    const freight = shipping.calculateShipping({
+      templateId: payload.shipping_template_id ? Number(payload.shipping_template_id) : undefined,
+      lines: lines.map((line) => ({
+        product_id: line.product_id,
+        weight_g: getProductById(line.product_id).weight_g,
+        quantity: line.quantity
+      })),
+      subtotalCents: subtotal,
+      province
+    });
+    const shippingFee = freight.feeCents;
     const result = db.prepare(`
       INSERT INTO orders
         (order_no, customer_name, phone, province, city, district, address, note,
-         subtotal_cents, shipping_fee_cents, total_cents, payment_method)
+         subtotal_cents, shipping_fee_cents, total_cents, payment_method,
+         shipping_template_id, shipping_template_name)
       VALUES
         (@order_no, @customer_name, @phone, @province, @city, @district, @address, @note,
-         @subtotal_cents, @shipping_fee_cents, @total_cents, @payment_method)
+         @subtotal_cents, @shipping_fee_cents, @total_cents, @payment_method,
+         @shipping_template_id, @shipping_template_name)
     `).run({
       order_no: orderNo,
       customer_name: name,
       phone,
-      province: String(payload.province || '').trim(),
+      province,
       city: String(payload.city || '').trim(),
       district: String(payload.district || '').trim(),
       address,
@@ -200,7 +253,9 @@ function createOrder(payload) {
       subtotal_cents: subtotal,
       shipping_fee_cents: shippingFee,
       total_cents: subtotal + shippingFee,
-      payment_method: method
+      payment_method: method,
+      shipping_template_id: freight.templateId,
+      shipping_template_name: freight.templateName
     });
 
     const orderId = Number(result.lastInsertRowid);

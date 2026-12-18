@@ -4,14 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>后台管理 - 临朐好品推荐官</title>
-  <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
   <div class="login-page" id="loginPage">
     <div class="login-card">
       <h1>后台管理</h1>
-      <p>临朐好品推荐官 · 商品、订单与发货管理</p>
+      <p>临朐好品推荐官 · 商品、订单、物流与店铺设置</p>
       <form id="loginForm">
         <label class="field">用户名<input name="username" autocomplete="username" required></label>
         <label class="field">密码<input name="password" type="password" autocomplete="current-password" required></label>
@@ -31,21 +30,31 @@
         <button class="active" data-tab="dashboard" type="button">经营概览</button>
         <button data-tab="products" type="button">商品管理</button>
         <button data-tab="orders" type="button">订单与发货</button>
-        <button data-tab="logistics" type="button">物流管理</button>
+        <button data-tab="logistics" type="button">物流追踪</button>
+        <button data-tab="addresses" type="button">地址库</button>
+        <button data-tab="shipping" type="button">运费模板</button>
+        <button data-tab="carriers" type="button">物流公司</button>
+        <button data-tab="payments" type="button">支付回调</button>
       </nav>
       <button class="btn btn-ghost btn-small" id="logoutButton" type="button" style="margin-top:24px;color:#fff;border-color:rgba(255,255,255,.3)">退出登录</button>
     </aside>
     <main class="admin-main">
       <div class="admin-topbar">
         <div><h2 id="pageTitle" style="margin:0">经营概览</h2><div class="muted small" id="pageDesc">查看销售与订单概况</div></div>
-        <button class="btn btn-primary btn-small hidden" id="addProductButton" type="button">新增商品</button>
+        <div class="topbar-actions">
+          <button class="btn btn-ghost btn-small hidden" id="addAddressButton" type="button">新增地址</button>
+          <button class="btn btn-ghost btn-small hidden" id="addTemplateButton" type="button">新增运费模板</button>
+          <button class="btn btn-ghost btn-small hidden" id="addCarrierButton" type="button">新增物流公司</button>
+          <button class="btn btn-primary btn-small hidden" id="addProductButton" type="button">新增商品</button>
+        </div>
       </div>
       <div id="adminContent"></div>
     </main>
   </div>
 
+  <!-- 商品表单 -->
   <div class="modal" id="productModal" role="dialog" aria-modal="true">
-    <div class="modal-card">
+    <div class="modal-card modal-wide">
       <div class="modal-header">
         <h2 id="productModalTitle">新增商品</h2>
         <button class="icon-button" data-close-modal="productModal" type="button">x</button>
@@ -84,25 +93,37 @@
           <label class="field">分类<input name="category"></label>
           <label class="field">净含量（克）<input name="weight_g" type="number" min="0"></label>
           <label class="field">产地<input name="origin"></label>
-          <label class="field full">商品主图
-            <div class="image-upload-row">
-              <img id="imagePreview" class="image-preview" src="" alt="主图预览">
-              <div class="image-upload-actions">
-                <input type="file" id="imageFile" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
-                <button type="button" class="btn btn-ghost btn-small" id="uploadImageButton">选择图片上传</button>
-                <input name="image_url" id="imageUrlInput" placeholder="上传后自动填入，也可手动填 /images/xxx.svg">
-                <span class="small muted">支持 JPG / PNG / WebP / GIF，最大 5MB</span>
-              </div>
-            </div>
-          </label>
-          <label class="field full">标签（英文逗号分隔）<input name="badges" placeholder="临朐本地山楂,无人工色素"></label>
+          <label class="field">运费模板<select name="shipping_template_id" id="productShippingTemplate"><option value="0">默认模板</option></select></label>
           <label class="field">状态<select name="status"><option value="on">上架</option><option value="off">下架</option></select></label>
+          <label class="field full">标签（英文逗号分隔）<input name="badges" placeholder="临朐本地山楂,无人工色素"></label>
         </div>
+
+        <div class="media-section">
+          <div class="media-section-head">
+            <strong>商品主图（最多 5 张）</strong>
+            <span class="small muted">第 1 张为封面图，支持 JPG / PNG / WebP / GIF，单张最大 5MB</span>
+          </div>
+          <div class="media-grid" id="imageGalleryEditor"></div>
+          <input type="file" id="galleryImageInput" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+          <button type="button" class="btn btn-ghost btn-small" id="addGalleryImageButton" data-disabled-label="最多 5 张">+ 添加主图</button>
+        </div>
+
+        <div class="media-section">
+          <div class="media-section-head">
+            <strong>商品视频（最多 1 个）</strong>
+            <span class="small muted">支持 MP4 / WebM / MOV，最大 50MB</span>
+          </div>
+          <div class="video-editor" id="videoEditor"></div>
+          <input type="file" id="videoInput" accept="video/mp4,video/webm,video/quicktime" hidden>
+          <button type="button" class="btn btn-ghost btn-small" id="addVideoButton">+ 上传视频</button>
+        </div>
+
         <button class="btn btn-primary" type="submit" style="width:100%;margin-top:18px">保存商品</button>
       </form>
     </div>
   </div>
 
+  <!-- 发货 / 修改物流 -->
   <div class="modal" id="shipModal" role="dialog" aria-modal="true">
     <div class="modal-card">
       <div class="modal-header">
@@ -113,21 +134,11 @@
         <input type="hidden" name="orderNo">
         <input type="hidden" name="mode" value="ship">
         <label class="field">快递公司
-          <select name="company" id="shipCompany">
-            <option value="shunfeng">顺丰速运</option>
-            <option value="zhongtong">中通快递</option>
-            <option value="yuantong">圆通速递</option>
-            <option value="yunda">韵达快递</option>
-            <option value="shentong">申通快递</option>
-            <option value="jd">京东物流</option>
-            <option value="ems">EMS</option>
-            <option value="youzhengguonei">邮政包裹</option>
-            <option value="jtexpress">极兔速递</option>
-            <option value="debangwuliu">德邦快递</option>
-            <option value="baishiwuliu">百世快递</option>
-          </select>
+          <select name="company" id="shipCompany"><option value="shunfeng">顺丰速运</option></select>
         </label>
-        <label class="field" style="margin-top:14px">运单号<input name="trackingNo" required placeholder="请输入快递单号"></label>
+        <label class="field" style="margin-top:14px">运单号
+          <div class="inline-input"><input name="trackingNo" required placeholder="请输入快递单号"><button type="button" class="btn btn-ghost btn-small" id="detectCompanyButton">识别快递</button></div>
+        </label>
         <label class="field" style="margin-top:14px">物流状态
           <select name="logisticsStatus">
             <option value="shipped">已发货</option>
@@ -142,6 +153,7 @@
     </div>
   </div>
 
+  <!-- 录入物流轨迹 -->
   <div class="modal" id="traceModal" role="dialog" aria-modal="true">
     <div class="modal-card">
       <div class="modal-header">
@@ -158,6 +170,7 @@
     </div>
   </div>
 
+  <!-- 订单详情 -->
   <div class="modal" id="orderDetailModal" role="dialog" aria-modal="true">
     <div class="modal-card">
       <div class="modal-header">
@@ -165,6 +178,86 @@
         <button class="icon-button" data-close-modal="orderDetailModal" type="button">x</button>
       </div>
       <div id="orderDetailBody"></div>
+    </div>
+  </div>
+
+  <!-- 地址库表单 -->
+  <div class="modal" id="addressModal" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="addressModalTitle">新增地址</h2>
+        <button class="icon-button" data-close-modal="addressModal" type="button">x</button>
+      </div>
+      <form id="addressForm">
+        <input type="hidden" name="id">
+        <div class="form-grid">
+          <label class="field">地址名称/标签<input name="label" placeholder="如：临朐发货仓"></label>
+          <label class="field">用途<select name="usage"><option value="shipping">发货地址</option><option value="return">退货地址</option><option value="both">收发共用</option></select></label>
+          <label class="field">收发货人<input name="receiver" required></label>
+          <label class="field">手机号<input name="phone" required maxlength="11"></label>
+          <label class="field">省份<input name="province" placeholder="山东省"></label>
+          <label class="field">城市<input name="city" placeholder="潍坊市"></label>
+          <label class="field">区县<input name="district" placeholder="临朐县"></label>
+          <label class="field full">详细地址<input name="detail" required placeholder="街道、门牌号"></label>
+          <label class="field checkbox-field"><input type="checkbox" name="is_default"> 设为该用途的默认地址</label>
+        </div>
+        <button class="btn btn-primary" type="submit" style="width:100%;margin-top:18px">保存地址</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 运费模板表单 -->
+  <div class="modal" id="templateModal" role="dialog" aria-modal="true">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <h2 id="templateModalTitle">新增运费模板</h2>
+        <button class="icon-button" data-close-modal="templateModal" type="button">x</button>
+      </div>
+      <form id="templateForm">
+        <input type="hidden" name="id">
+        <div class="form-grid">
+          <label class="field">模板名称<input name="name" required placeholder="如：江浙沪包邮"></label>
+          <label class="field">计费方式<select name="charge_type" id="chargeTypeSelect">
+            <option value="fixed">固定运费</option>
+            <option value="free">全国包邮</option>
+            <option value="weight">按重量</option>
+            <option value="quantity">按件数</option>
+          </select></label>
+          <label class="field">首重/首件费用（分）<input name="first_fee_cents" type="number" min="0" value="800"></label>
+          <label class="field">首重/首件单位<input name="first_unit" type="number" min="1" value="1000"></label>
+          <label class="field">续重/续件费用（分）<input name="add_fee_cents" type="number" min="0" value="300"></label>
+          <label class="field">续重/续件单位<input name="add_unit" type="number" min="1" value="1000"></label>
+          <label class="field">满多少包邮（分，0=不启用）<input name="free_amount_cents" type="number" min="0" value="9900"></label>
+          <label class="field">状态<select name="status"><option value="on">启用</option><option value="off">停用</option></select></label>
+          <label class="field checkbox-field"><input type="checkbox" name="is_default"> 设为默认模板</label>
+        </div>
+        <div class="media-section">
+          <div class="media-section-head"><strong>偏远地区加价规则</strong><span class="small muted">按省份匹配，加价单位：分</span></div>
+          <div id="regionRules"></div>
+          <button type="button" class="btn btn-ghost btn-small" id="addRegionButton">+ 添加地区规则</button>
+        </div>
+        <button class="btn btn-primary" type="submit" style="width:100%;margin-top:18px">保存运费模板</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 物流公司表单 -->
+  <div class="modal" id="carrierModal" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="carrierModalTitle">新增物流公司</h2>
+        <button class="icon-button" data-close-modal="carrierModal" type="button">x</button>
+      </div>
+      <form id="carrierForm">
+        <input type="hidden" name="id">
+        <div class="form-grid">
+          <label class="field">公司代码<input name="code" required placeholder="如 shunfeng"></label>
+          <label class="field">公司名称<input name="name" required placeholder="如 顺丰速运"></label>
+          <label class="field">排序值<input name="sort_order" type="number" value="0"></label>
+          <label class="field checkbox-field"><input type="checkbox" name="enabled" checked> 启用</label>
+        </div>
+        <button class="btn btn-primary" type="submit" style="width:100%;margin-top:18px">保存物流公司</button>
+      </form>
     </div>
   </div>
 

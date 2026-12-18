@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const bcrypt = require('bcryptjs');
 const { openDatabase } = require('./sqlite-compat');
+const { COMPANIES } = require('./logistics');
 
 const rootDir = path.join(__dirname, '..');
 const dbPath = path.isAbsolute(process.env.DB_PATH || '')
@@ -32,10 +33,89 @@ CREATE TABLE IF NOT EXISTS products (
   origin TEXT NOT NULL DEFAULT '山东潍坊临朐',
   weight_g INTEGER NOT NULL DEFAULT 0,
   badges TEXT NOT NULL DEFAULT '[]',
+  shipping_template_id INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'on' CHECK(status IN ('on', 'off')),
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- 商品图库：最多 5 张主图 + 1 个视频（参考成熟电商 pms_product_album 设计）
+CREATE TABLE IF NOT EXISTS product_media (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  product_id INTEGER NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  type TEXT NOT NULL DEFAULT 'image' CHECK(type IN ('image', 'video')),
+  url TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_media_product ON product_media(product_id);
+
+-- 地址库：发货/退货/售后地址统一管理（参考 oms_company_address）
+CREATE TABLE IF NOT EXISTS address_book (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  label TEXT NOT NULL DEFAULT '',
+  receiver TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  province TEXT NOT NULL DEFAULT '',
+  city TEXT NOT NULL DEFAULT '',
+  district TEXT NOT NULL DEFAULT '',
+  detail TEXT NOT NULL,
+  usage TEXT NOT NULL DEFAULT 'shipping' CHECK(usage IN ('shipping', 'return', 'both')),
+  is_default INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 运费模板：固定运费 / 按重量 / 按件数 / 包邮，支持满额包邮
+CREATE TABLE IF NOT EXISTS shipping_templates (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  charge_type TEXT NOT NULL DEFAULT 'fixed' CHECK(charge_type IN ('free', 'fixed', 'weight', 'quantity')),
+  first_fee_cents INTEGER NOT NULL DEFAULT 800,
+  first_unit INTEGER NOT NULL DEFAULT 1000,
+  add_fee_cents INTEGER NOT NULL DEFAULT 300,
+  add_unit INTEGER NOT NULL DEFAULT 1000,
+  free_amount_cents INTEGER NOT NULL DEFAULT 0,
+  is_default INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'on' CHECK(status IN ('on', 'off')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 运费模板区域规则：偏远地区加价
+CREATE TABLE IF NOT EXISTS shipping_template_regions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  template_id INTEGER NOT NULL REFERENCES shipping_templates(id) ON DELETE CASCADE,
+  province TEXT NOT NULL,
+  extra_fee_cents INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_shipping_region_tpl ON shipping_template_regions(template_id);
+
+-- 物流公司配置：可启用/停用、排序，供发货下拉框使用
+CREATE TABLE IF NOT EXISTS logistics_companies (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  code TEXT UNIQUE NOT NULL,
+  name TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 支付通知日志：完整记录回调原始报文、验签结果、处理结论，便于对账排查
+CREATE TABLE IF NOT EXISTS payment_callbacks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  provider TEXT NOT NULL,
+  event_id TEXT NOT NULL DEFAULT '',
+  order_no TEXT NOT NULL DEFAULT '',
+  event_type TEXT NOT NULL DEFAULT '',
+  verified INTEGER NOT NULL DEFAULT 0,
+  result TEXT NOT NULL DEFAULT 'received',
+  raw_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(provider, event_id)
+);
+CREATE INDEX IF NOT EXISTS idx_callback_order ON payment_callbacks(order_no);
 
 CREATE TABLE IF NOT EXISTS orders (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -56,6 +136,8 @@ CREATE TABLE IF NOT EXISTS orders (
   payment_status TEXT NOT NULL DEFAULT 'unpaid'
     CHECK(payment_status IN ('unpaid', 'paid', 'refunded')),
   paid_at TEXT,
+  shipping_template_id INTEGER NOT NULL DEFAULT 0,
+  shipping_template_name TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -106,7 +188,7 @@ CREATE TABLE IF NOT EXISTS order_operate_history (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
--- 物流轨迹节点：后台手动录入 + 快递100 API 查询双来源
+-- 物流轨迹节点：后台手动录入 + 快递查询 API 查询双来源
 CREATE TABLE IF NOT EXISTS shipment_traces (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   shipment_id INTEGER NOT NULL REFERENCES shipments(id) ON DELETE CASCADE,
@@ -159,7 +241,36 @@ const seedProducts = [
   }
 ];
 
+const defaultShippingTemplates = [
+  {
+    name: '全国统一运费',
+    charge_type: 'fixed',
+    first_fee_cents: 800,
+    first_unit: 1000,
+    add_fee_cents: 0,
+    add_unit: 1000,
+    free_amount_cents: 9900,
+    is_default: 1,
+    status: 'on'
+  },
+  {
+    name: '全国包邮',
+    charge_type: 'free',
+    first_fee_cents: 0,
+    first_unit: 1000,
+    add_fee_cents: 0,
+    add_unit: 1000,
+    free_amount_cents: 0,
+    is_default: 0,
+    status: 'on'
+  }
+];
+
 let instance = null;
+
+function columnNames(db, table) {
+  return db.prepare(`PRAGMA table_info(${table})`).all().map((row) => row.name);
+}
 
 // 老数据库升级：orders 表 CHECK 约束新增 wechat_qr / awaiting_confirmation。
 // sql.js 不支持 ALTER CHECK，采用重建表并迁移数据的方式；外键在兼容层默认关闭，安全。
@@ -191,7 +302,11 @@ function migrateOrders(db) {
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
-    INSERT INTO orders_new SELECT * FROM orders;
+    INSERT INTO orders_new SELECT
+      id, order_no, customer_name, phone, province, city, district, address, note,
+      subtotal_cents, shipping_fee_cents, total_cents, status, payment_method,
+      payment_status, paid_at, created_at, updated_at
+    FROM orders;
     DROP TABLE orders;
     ALTER TABLE orders_new RENAME TO orders;
     CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status);
@@ -200,10 +315,32 @@ function migrateOrders(db) {
   db.persist();
 }
 
+// 老数据库升级：products 新增运费模板字段；orders 新增运费模板快照字段。
+function migrateShippingFields(db) {
+  let changed = false;
+  const productCols = columnNames(db, 'products');
+  if (!productCols.includes('shipping_template_id')) {
+    console.log('[migrate] products 新增列 shipping_template_id');
+    db.exec('ALTER TABLE products ADD COLUMN shipping_template_id INTEGER NOT NULL DEFAULT 0');
+    changed = true;
+  }
+  const orderCols = columnNames(db, 'orders');
+  for (const [name, definition] of [
+    ['shipping_template_id', 'INTEGER NOT NULL DEFAULT 0'],
+    ['shipping_template_name', "TEXT NOT NULL DEFAULT ''"]
+  ]) {
+    if (!orderCols.includes(name)) {
+      console.log(`[migrate] orders 新增列 ${name}`);
+      db.exec(`ALTER TABLE orders ADD COLUMN ${name} ${definition}`);
+      changed = true;
+    }
+  }
+  if (changed) db.persist();
+}
+
 // 老数据库升级：shipments 表新增物流状态/备注/更新时间列，并补齐操作历史、轨迹表。
-// 用 CREATE TABLE IF NOT EXISTS + PRAGMA 检测列，做到幂等，老库新库都能安全启动。
 function migrateLogistics(db) {
-  const cols = db.prepare('PRAGMA table_info(shipments)').all().map((row) => row.name);
+  const cols = columnNames(db, 'shipments');
   const additions = [
     ['logistics_status', "TEXT NOT NULL DEFAULT 'shipped'"],
     ['note', "TEXT NOT NULL DEFAULT ''"],
@@ -230,6 +367,7 @@ async function initDb() {
   const db = await openDatabase(dbPath);
   db.exec(SCHEMA);
   migrateOrders(db);
+  migrateShippingFields(db);
   migrateLogistics(db);
   db.persist();
   instance = db;
@@ -255,6 +393,47 @@ function seed() {
     `);
     const insertMany = db.transaction((items) => items.forEach((item) => insert.run(item)));
     insertMany(seedProducts);
+  }
+
+  // 初始化商品图库：把预置商品主图作为第 1 张图，示例可再自行上传补充至 5 张
+  const mediaCount = db.prepare('SELECT COUNT(*) AS count FROM product_media').get().count;
+  if (mediaCount === 0) {
+    const products = db.prepare('SELECT id, image_url FROM products').all();
+    const insertMedia = db.prepare(`
+      INSERT INTO product_media (product_id, type, url, sort_order)
+      VALUES (?, 'image', ?, 0)
+    `);
+    const seedMedia = db.transaction(() => {
+      for (const product of products) {
+        if (product.image_url) insertMedia.run(product.id, product.image_url);
+      }
+    });
+    seedMedia();
+  }
+
+  // 初始化运费模板
+  const templateCount = db.prepare('SELECT COUNT(*) AS count FROM shipping_templates').get().count;
+  if (templateCount === 0) {
+    const insert = db.prepare(`
+      INSERT INTO shipping_templates
+        (name, charge_type, first_fee_cents, first_unit, add_fee_cents, add_unit, free_amount_cents, is_default, status)
+      VALUES
+        (@name, @charge_type, @first_fee_cents, @first_unit, @add_fee_cents, @add_unit, @free_amount_cents, @is_default, @status)
+    `);
+    const seedTemplates = db.transaction(() => defaultShippingTemplates.forEach((item) => insert.run(item)));
+    seedTemplates();
+  }
+
+  // 初始化物流公司配置
+  const companyCount = db.prepare('SELECT COUNT(*) AS count FROM logistics_companies').get().count;
+  if (companyCount === 0) {
+    const insert = db.prepare(`
+      INSERT INTO logistics_companies (code, name, enabled, sort_order) VALUES (?, ?, 1, ?)
+    `);
+    const seedCompanies = db.transaction(() => {
+      COMPANIES.forEach((company, index) => insert.run(company.code, company.name, index));
+    });
+    seedCompanies();
   }
 
   const adminCount = db.prepare('SELECT COUNT(*) AS count FROM admins').get().count;

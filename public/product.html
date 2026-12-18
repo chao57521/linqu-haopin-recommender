@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>商品详情 - 临朐好品推荐官</title>
+  <meta name="description" content="临朐好品推荐官商品详情，查看图文详情、视频介绍并下单。">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="/">
+      <img src="/images/logo.svg" alt="临朐好品推荐官标识">
+      <span>临朐好品推荐官<small>LINQU GOODS</small></span>
+    </a>
+    <nav class="nav">
+      <a href="/">返回商城</a>
+      <a href="/#lookup">订单查询</a>
+      <button class="cart-button" id="cartButton" type="button">购物车 <span id="cartCount">0</span></button>
+    </nav>
+  </header>
+
+  <main class="section product-detail-page">
+    <div class="breadcrumb"><a href="/">首页</a><span>/</span><a href="/#products">好品精选</a><span>/</span><span id="crumbName">商品详情</span></div>
+    <div id="productRoot"><div class="notice">正在加载商品详情…</div></div>
+  </main>
+
+  <footer class="footer">临朐好品推荐官 · 山东潍坊临朐 · 产地直发</footer>
+
+  <div class="overlay" id="overlay"></div>
+  <aside class="drawer" id="cartDrawer" aria-label="购物车">
+    <div class="drawer-header"><h2>购物车</h2><button class="icon-button" id="closeCart" type="button" aria-label="关闭">x</button></div>
+    <div id="cartItems"></div>
+    <div class="drawer-footer">
+      <div class="total-row"><span>合计</span><strong id="cartTotal">￥0.00</strong></div>
+      <button class="btn btn-primary" id="goCheckout" type="button" style="width:100%">去结算</button>
+    </div>
+  </aside>
+
+  <div class="modal" id="checkoutModal" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header"><h2>填写收货信息</h2><button class="icon-button" id="closeCheckout" type="button" aria-label="关闭">x</button></div>
+      <form id="checkoutForm">
+        <div class="form-grid">
+          <label class="field">收货人<input name="customer_name" required placeholder="姓名"></label>
+          <label class="field">手机号<input name="phone" required maxlength="11" placeholder="11位手机号"></label>
+          <label class="field">省份<input name="province" placeholder="山东省" list="provinceList"></label>
+          <label class="field">城市<input name="city" placeholder="潍坊市"></label>
+          <label class="field">区县<input name="district" placeholder="临朐县"></label>
+          <label class="field full">详细地址<input name="address" required placeholder="街道、门牌号等"></label>
+          <label class="field full">备注<input name="note" placeholder="选填"></label>
+        </div>
+        <div class="shipping-quote" id="shippingQuote"></div>
+        <div style="margin:18px 0 10px;font-weight:700">选择支付方式</div>
+        <div class="payment-options">
+          <label class="payment-option"><input type="radio" name="payment_method" value="wechat_qr" checked><span>微信收款码（推荐 · 扫码付款）</span></label>
+          <label class="payment-option"><input type="radio" name="payment_method" value="wechat"><span>微信支付（商户扫码）</span></label>
+          <label class="payment-option"><input type="radio" name="payment_method" value="alipay"><span>支付宝（手机网站支付）</span></label>
+          <label class="payment-option"><input type="radio" name="payment_method" value="demo"><span>演示支付（测试用）</span></label>
+        </div>
+        <button class="btn btn-primary" type="submit" style="width:100%;margin-top:16px">提交订单并支付</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal" id="payModal" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header"><h2 id="payModalTitle">完成支付</h2><button class="icon-button" id="closePayModal" type="button" aria-label="关闭">x</button></div>
+      <div id="payModalBody"></div>
+    </div>
+  </div>
+
+  <datalist id="provinceList"></datalist>
+  <script src="/app.js" defer></script>
+  <script src="/product.js" defer></script>
+</body>
+</html>

@@ -92,7 +92,7 @@ function renderOrder(order) {
     </div>
     <div class="order-summary"><strong>商品清单</strong>${items}
       <div class="order-line"><span>商品小计</span><span>${money(order.subtotal_cents)}</span></div>
-      <div class="order-line"><span>运费</span><span>${order.shipping_fee_cents === 0 ? '免运费' : money(order.shipping_fee_cents)}</span></div>
+      <div class="order-line"><span>运费${order.shipping_template_name ? `（${escapeHtml(order.shipping_template_name)}）` : ''}</span><span>${order.shipping_fee_cents === 0 ? '免运费' : money(order.shipping_fee_cents)}</span></div>
       <div class="order-line"><span>实付金额</span><strong style="color:var(--red);font-size:20px">${money(order.total_cents)}</strong></div>
     </div>
     ${logisticsBlock}

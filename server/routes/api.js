@@ -7,6 +7,8 @@ const auth = require('../auth');
 const orders = require('../orders');
 const payments = require('../payments');
 const logistics = require('../logistics');
+const shipping = require('../shipping');
+const settings = require('../settings');
 const upload = require('../upload');
 
 const router = express.Router();
@@ -29,6 +31,8 @@ function verifyOrderPhone(order, phone) {
   return order;
 }
 
+// ---------------- 前台：商品 ----------------
+
 router.get('/products', (req, res) => {
   res.json({ products: orders.listProducts(true) });
 });
@@ -46,6 +50,18 @@ router.get('/products/:slug', (req, res, next) => {
     next(error);
   }
 });
+
+// 运费试算：结算页根据购物车和省份实时计算
+router.post('/shipping/quote', (req, res, next) => {
+  try {
+    const { items = [], province = '' } = req.body || {};
+    res.json(shipping.quoteShipping({ items, province }));
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ---------------- 前台：订单与支付 ----------------
 
 router.post('/orders', (req, res, next) => {
   try {
@@ -108,34 +124,91 @@ router.post('/pay/qr/claim', (req, res, next) => {
   }
 });
 
+// 支付回调：微信 V3。验签 -> 金额校验 -> 幂等落库 -> 记录回调日志
 router.post('/pay/wechat/notify', asyncRoute(async (req, res) => {
+  let event = null;
   try {
-    const event = payments.parseNotify('wechat', req);
-    if (event.paid) {
-      orders.markOrderPaid(event.orderNo, 'wechat', event.transactionId, event.raw);
+    event = payments.parseNotify('wechat', req);
+    const eventId = payments.notifyEventId(event, req);
+    const order = orders.getOrderByNo(event.orderNo);
+    const amountMatched = !event.amountCents || !order || event.amountCents === order.total_cents;
+    if (!amountMatched) {
+      settings.logCallback({
+        provider: 'wechat', eventId, orderNo: event.orderNo, eventType: event.eventType,
+        verified: true, result: 'amount_mismatch', raw: event.raw
+      });
+      console.error('[notify] 微信回调金额不一致', { orderNo: event.orderNo, expected: order && order.total_cents, got: event.amountCents });
+      return res.status(200).json({ code: 'FAIL', message: '金额不一致' });
     }
+    if (event.paid) orders.markOrderPaid(event.orderNo, 'wechat', event.transactionId, event.raw);
+    settings.logCallback({
+      provider: 'wechat', eventId, orderNo: event.orderNo, eventType: event.eventType,
+      verified: true, result: event.paid ? 'paid' : `ignored:${event.eventType}`, raw: event.raw
+    });
     return res.status(200).json({ code: 'SUCCESS', message: '成功' });
   } catch (error) {
+    settings.logCallback({
+      provider: 'wechat', eventId: event && event.eventId, orderNo: event && event.orderNo,
+      eventType: event && event.eventType, verified: false, result: `error:${error.message}`, raw: event ? event.raw : {}
+    });
     return res.status(401).json({ code: 'FAIL', message: error.message });
   }
 }));
 
+// 支付回调：支付宝。验签 -> 金额校验 -> 幂等落库 -> 记录回调日志
 router.post('/pay/alipay/notify', asyncRoute(async (req, res) => {
+  let event = null;
   try {
-    const event = payments.parseNotify('alipay', req);
-    if (event.paid) {
-      orders.markOrderPaid(event.orderNo, 'alipay', event.transactionId, event.raw);
-      return res.status(200).type('text/plain').send('success');
+    event = payments.parseNotify('alipay', req);
+    const eventId = payments.notifyEventId(event, req);
+    const order = orders.getOrderByNo(event.orderNo);
+    const amountMatched = !event.amountCents || !order || event.amountCents === order.total_cents;
+    if (!amountMatched) {
+      settings.logCallback({
+        provider: 'alipay', eventId, orderNo: event.orderNo, eventType: event.eventType,
+        verified: true, result: 'amount_mismatch', raw: event.raw
+      });
+      return res.status(200).type('text/plain').send('failure');
     }
-    return res.status(200).type('text/plain').send('failure');
+    if (event.paid) orders.markOrderPaid(event.orderNo, 'alipay', event.transactionId, event.raw);
+    settings.logCallback({
+      provider: 'alipay', eventId, orderNo: event.orderNo, eventType: event.eventType,
+      verified: true, result: event.paid ? 'paid' : `ignored:${event.eventType}`, raw: event.raw
+    });
+    return res.status(200).type('text/plain').send('success');
   } catch (error) {
+    settings.logCallback({
+      provider: 'alipay', eventId: event && event.eventId, orderNo: event && event.orderNo,
+      eventType: event && event.eventType, verified: false, result: `error:${error.message}`, raw: event ? event.raw : req.body || {}
+    });
     return res.status(200).type('text/plain').send('failure');
   }
 }));
 
+// ---------------- 前台：物流查询 ----------------
+
 router.get('/logistics/companies', (req, res) => {
-  res.json({ companies: logistics.COMPANIES, configured: logistics.isConfigured() });
+  const configured = logistics.isConfigured();
+  let companies = [];
+  try {
+    const saved = settings.listLogisticsCompanies().filter((item) => item.enabled);
+    if (saved.length) {
+      companies = saved.map((item) => ({ code: item.code, name: item.name }));
+    }
+  } catch (error) {
+    companies = [];
+  }
+  if (!companies.length) companies = logistics.COMPANIES;
+  res.json({ companies, configured, providers: logistics.configuredProviders() });
 });
+
+// 自动识别快递公司（根据运单号探测）
+router.post('/logistics/detect', asyncRoute(async (req, res) => {
+  const { trackingNo } = req.body || {};
+  if (!trackingNo) return res.status(400).json({ error: '请填写运单号' });
+  const detected = await logistics.detectCompany(trackingNo);
+  res.json({ detected });
+}));
 
 router.get('/logistics/:orderNo', asyncRoute(async (req, res) => {
   const order = verifyOrderPhone(
@@ -170,6 +243,8 @@ router.get('/logistics/:orderNo', asyncRoute(async (req, res) => {
   return res.json(result);
 }));
 
+// ---------------- 后台：认证 ----------------
+
 router.post('/admin/login', (req, res, next) => {
   try {
     const { username, password } = req.body || {};
@@ -200,6 +275,8 @@ router.get('/admin/dashboard', auth.requireAdmin, (req, res) => {
   res.json({ stats: orders.dashboardStats() });
 });
 
+// ---------------- 后台：上传 ----------------
+
 router.post('/admin/upload', auth.requireAdmin, upload.parse, (req, res, next) => {
   try {
     const url = upload.saveUpload(req.file);
@@ -208,6 +285,17 @@ router.post('/admin/upload', auth.requireAdmin, upload.parse, (req, res, next) =
     next(error);
   }
 });
+
+router.post('/admin/upload/video', auth.requireAdmin, upload.parseVideo, (req, res, next) => {
+  try {
+    const url = upload.saveVideo(req.file);
+    res.status(201).json({ url, filename: url.split('/').pop() });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ---------------- 后台：商品 ----------------
 
 router.get('/admin/products', auth.requireAdmin, (req, res) => {
   res.json({ products: orders.listProducts(false) });
@@ -238,6 +326,8 @@ router.delete('/admin/products/:id', auth.requireAdmin, (req, res, next) => {
     next(error);
   }
 });
+
+// ---------------- 后台：订单 ----------------
 
 router.get('/admin/orders', auth.requireAdmin, (req, res) => {
   res.json({ orders: orders.listOrders() });
@@ -312,6 +402,116 @@ router.post('/orders/:orderNo/receive', (req, res, next) => {
   } catch (error) {
     next(error);
   }
+});
+
+// ---------------- 后台：地址库 ----------------
+
+router.get('/admin/addresses', auth.requireAdmin, (req, res) => {
+  res.json({ addresses: settings.listAddresses() });
+});
+
+router.post('/admin/addresses', auth.requireAdmin, (req, res, next) => {
+  try {
+    res.status(201).json({ address: settings.saveAddress(req.body || {}) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put('/admin/addresses/:id', auth.requireAdmin, (req, res, next) => {
+  try {
+    res.json({ address: settings.saveAddress({ ...req.body, id: Number(req.params.id) }) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete('/admin/addresses/:id', auth.requireAdmin, (req, res, next) => {
+  try {
+    settings.deleteAddress(Number(req.params.id));
+    res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ---------------- 后台：运费模板 ----------------
+
+router.get('/admin/shipping/templates', auth.requireAdmin, (req, res) => {
+  res.json({ templates: settings.listShippingTemplates() });
+});
+
+router.post('/admin/shipping/templates', auth.requireAdmin, (req, res, next) => {
+  try {
+    res.status(201).json({ template: settings.saveShippingTemplate(req.body || {}) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put('/admin/shipping/templates/:id', auth.requireAdmin, (req, res, next) => {
+  try {
+    res.json({ template: settings.saveShippingTemplate({ ...req.body, id: Number(req.params.id) }) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete('/admin/shipping/templates/:id', auth.requireAdmin, (req, res, next) => {
+  try {
+    settings.deleteShippingTemplate(Number(req.params.id));
+    res.json({ ok: true });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// ---------------- 后台：物流公司配置 ----------------
+
+router.get('/admin/logistics/companies', auth.requireAdmin, (req, res) => {
+  res.json({
+    companies: settings.listLogisticsCompanies(),
+    configured: logistics.isConfigured(),
+    providers: logistics.configuredProviders()
+  });
+});
+
+router.post('/admin/logistics/companies', auth.requireAdmin, (req, res, next) => {
+  try {
+    res.status(201).json({ company: settings.saveLogisticsCompany(req.body || {}) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.put('/admin/logistics/companies/:id/toggle', auth.requireAdmin, (req, res, next) => {
+  try {
+    const enabled = Boolean((req.body || {}).enabled);
+    res.json({ company: settings.toggleLogisticsCompany(Number(req.params.id), enabled) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// 后台手动触发实时物流查询（可核验密钥配置是否正确）
+router.post('/admin/logistics/query', auth.requireAdmin, asyncRoute(async (req, res) => {
+  const { company, trackingNo } = req.body || {};
+  if (!company || !trackingNo) return res.status(400).json({ error: '请填写快递公司和运单号' });
+  const result = await logistics.queryTracking(company, trackingNo);
+  res.json(result);
+}));
+
+// ---------------- 后台：支付回调日志 ----------------
+
+router.get('/admin/payments/callbacks', auth.requireAdmin, (req, res) => {
+  res.json({
+    callbacks: settings.listCallbacks({ provider: req.query.provider, limit: req.query.limit }),
+    paymentMode: payments.paymentMode(),
+    providers: {
+      wechat: require('../payments/wechat').isConfigured(),
+      alipay: require('../payments/alipay').isConfigured()
+    }
+  });
 });
 
 module.exports = router;
