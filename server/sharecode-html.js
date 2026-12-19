@@ -31,10 +31,16 @@ function renderHtmlWithShare(filePath, rawSharecode) {
   let html = fs.readFileSync(filePath, 'utf8');
   if (!sharecode) return html;
 
-  // 给 HTML 里写死的站内 href / src 补 sharecode
-  html = html.replace(/\b(href|src)="(\/(?!\/)[^"]*)"/g, (match, attr, url) => {
-    return `${attr}="${appendSharecode(url, sharecode)}"`;
-  });
+  // 给 HTML 里写死的站内 href / src 补 sharecode。
+  // 跳过 <script>/<style> 块：内联脚本自己会根据 __LQ_QUERY__ 拼 sharecode，
+  // 若在脚本文本里再追加一次会拼出重复的 ?sharecode=... 导致子资源 403。
+  html = html.replace(
+    /(<script\b[^>]*>[\s\S]*?<\/script>|<style\b[^>]*>[\s\S]*?<\/style>)|(\b(href|src)="(\/(?!\/)[^"]*)")/gi,
+    (match, block, attrPart, attr, url) => {
+      if (block) return block;
+      return `${attr}="${appendSharecode(url, sharecode)}"`;
+    }
+  );
 
   // 注入全局分享码，供前端脚本读取
   const inject = `<script>window.__LQ_SHARE_CODE__=${JSON.stringify(sharecode)};</script>`;

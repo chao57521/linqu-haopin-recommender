@@ -50,6 +50,7 @@ const SHARE_PAGES = {
   '/': 'index.html',
   '/index.html': 'index.html',
   '/product.html': 'product.html',
+  '/checkout.html': 'checkout.html',
   '/order.html': 'order.html',
   '/admin': 'admin.html',
   '/admin.html': 'admin.html',

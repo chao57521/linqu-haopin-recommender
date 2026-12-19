@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>确认订单 - 临朐好品推荐官</title>
+  <link rel="icon" type="image/svg+xml" href="/images/logo.svg">
+  <meta name="description" content="确认收货地址、配送方式与支付方式，提交订单。">
+  <script>
+    (function () {
+      var KEY = 'lq_sharecode', code = '';
+      try { code = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
+      if (code) { try { sessionStorage.setItem(KEY, code); } catch (e) {} }
+      else { try { code = sessionStorage.getItem(KEY) || ''; } catch (e) {} }
+      window.__LQ_SHARE_CODE__ = code;
+      window.__LQ_QUERY__ = code ? '?sharecode=' + encodeURIComponent(code) : '';
+      document.write('<link rel="stylesheet" href="/styles.css' + window.__LQ_QUERY__ + '">');
+      document.write('<link rel="stylesheet" href="/shop.css' + window.__LQ_QUERY__ + '">');
+    })();
+  </script>
+</head>
+<body class="shop-body checkout-page">
+  <header class="checkout-header">
+    <div class="checkout-header-inner">
+      <a class="shop-brand" href="/" aria-label="返回临朐好品推荐官首页">
+        <img src="/images/logo.svg" alt="临朐好品推荐官">
+        <span class="shop-brand-text">
+          <strong>临朐好品推荐官</strong>
+          <small>LINQU SELECTED GOODS</small>
+        </span>
+      </a>
+      <ol class="checkout-steps" aria-label="下单步骤">
+        <li class="active" data-step="1"><span class="step-dot">1</span>确认订单</li>
+        <li data-step="2"><span class="step-dot">2</span>付款</li>
+        <li data-step="3"><span class="step-dot">3</span>完成</li>
+      </ol>
+      <span class="checkout-secure">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-2.6 7-9V5.4L12 3 5 5.4V12c0 6.4 7 9 7 9Z"/><path d="m9 12 2.2 2.2L15.2 10"/></svg>
+        安全支付保障
+      </span>
+    </div>
+  </header>
+
+  <main class="checkout-main">
+    <div id="checkoutEmpty" class="checkout-empty hidden">
+      <span class="checkout-empty-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 4h2.2l2.1 10.6a1.6 1.6 0 0 0 1.6 1.3h8a1.6 1.6 0 0 0 1.6-1.2l1.4-6.4H6.6"/><circle cx="9.6" cy="19.4" r="1.3"/><circle cx="16.6" cy="19.4" r="1.3"/></svg>
+      </span>
+      <h2 id="checkoutEmptyTitle">购物车还是空的</h2>
+      <p id="checkoutEmptyText">先去挑选几份临朐好味，再回来结算吧。</p>
+      <a class="btn btn-primary" href="/">去挑选好品</a>
+    </div>
+
+    <div id="checkoutContent" class="checkout-layout hidden">
+      <div class="checkout-left">
+        <!-- 1. 收货地址 -->
+        <section class="co-card" id="addressSection">
+          <div class="co-head">
+            <h2><span class="co-step">1</span>收货地址</h2>
+            <button class="btn btn-ghost btn-sm" id="addAddressBtn" type="button">+ 新增收货地址</button>
+          </div>
+          <div id="addressList" class="address-list"></div>
+          <div id="addressFormWrap" class="addr-form-wrap hidden">
+            <div class="addr-form-head">
+              <h3 id="addressFormTitle">新增收货地址</h3>
+              <span>保存后下次下单可直接选择</span>
+            </div>
+            <div class="smart-fill">
+              <div class="smart-label"><i>✦</i>智能填写<small>粘贴整段收货信息，自动识别姓名、电话和地址</small></div>
+              <div class="smart-row">
+                <textarea id="smartText" rows="2" placeholder="例如：张三 13800138000 山东省潍坊市临朐县城关街道民主路 88 号"></textarea>
+                <button class="btn" id="smartParseBtn" type="button">识别并填写</button>
+              </div>
+            </div>
+            <form class="addr-form" id="addressForm" novalidate autocomplete="off">
+              <div class="form-grid">
+                <label class="field">收货人 *
+                  <input id="addrName" name="name" type="text" maxlength="20" placeholder="请填写收货人姓名" autocomplete="name">
+                </label>
+                <label class="field">手机号 *
+                  <input id="addrPhone" name="phone" type="text" maxlength="11" inputmode="numeric" placeholder="11 位手机号" autocomplete="tel">
+                </label>
+                <div class="field full">所在地区 *
+                  <div class="region-selects">
+                    <select id="addrProvince" aria-label="省份"><option value="">省份</option></select>
+                    <select id="addrCity" aria-label="城市"><option value="">城市</option></select>
+                    <select id="addrDistrict" aria-label="区县"><option value="">区县</option></select>
+                  </div>
+                </div>
+                <label class="field full">详细地址 *
+                  <textarea id="addrDetail" name="detail" rows="2" maxlength="120" placeholder="街道、小区、楼栋、门牌号等"></textarea>
+                </label>
+                <div class="field full addr-extra">
+                  <div class="tag-options">
+                    <span>地址标签</span>
+                    <label class="tag-option"><input type="radio" name="tag" value="家" checked><span>家</span></label>
+                    <label class="tag-option"><input type="radio" name="tag" value="公司"><span>公司</span></label>
+                    <label class="tag-option"><input type="radio" name="tag" value="学校"><span>学校</span></label>
+                  </div>
+                  <label class="check-inline"><input type="checkbox" id="addrDefault">设为默认收货地址</label>
+                </div>
+              </div>
+              <div id="addressError" class="form-error hidden" role="alert"></div>
+              <div class="addr-form-actions">
+                <button class="btn btn-ghost" id="cancelAddressBtn" type="button">取消</button>
+                <button class="btn btn-primary" id="saveAddressBtn" type="submit">保存并使用</button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <!-- 2. 配送方式 -->
+        <section class="co-card" id="deliverySection">
+          <div class="co-head">
+            <h2><span class="co-step">2</span>配送方式</h2>
+            <span class="co-sub" id="deliveryRegionHint">选择收货地址后自动计算运费</span>
+          </div>
+          <div id="shippingOptions">
+            <div class="ship-placeholder">请先选择或填写收货地址，系统将按地区为您计算运费。</div>
+          </div>
+        </section>
+
+        <!-- 3. 商品清单 -->
+        <section class="co-card" id="itemsSection">
+          <div class="co-head">
+            <h2><span class="co-step">3</span>商品清单</h2>
+            <span class="co-sub" id="itemsCountHint"></span>
+          </div>
+          <div id="checkoutItems" class="co-items"></div>
+          <label class="order-note">订单备注（选填）
+            <input id="orderNote" maxlength="100" placeholder="如有特殊配送要求请留言，100 字以内">
+          </label>
+        </section>
+
+        <!-- 4. 支付方式 -->
+        <section class="co-card" id="paymentSection">
+          <div class="co-head">
+            <h2><span class="co-step">4</span>支付方式</h2>
+            <span class="co-sub">支付信息加密传输</span>
+          </div>
+          <div class="pay-grid" id="paymentOptions">
+            <label class="pay-option selected" data-pay="wechat_qr">
+              <input type="radio" name="payment_method" value="wechat_qr" checked>
+              <span class="pay-radio"></span>
+              <span class="pay-logo qr">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="6" height="6" rx="1.4"/><rect x="14.5" y="3.5" width="6" height="6" rx="1.4"/><rect x="3.5" y="14.5" width="6" height="6" rx="1.4"/><path d="M14.5 14.5h2.8v2.8h-2.8zM19.8 14.5v.01M14.5 19.8v.01M19.8 17.8v2.2h-2.2"/></svg>
+              </span>
+              <span class="pay-text"><strong>微信收款码</strong><span>扫码付款，商家确认</span></span>
+              <span class="pay-badge">推荐</span>
+            </label>
+            <label class="pay-option" data-pay="wechat">
+              <input type="radio" name="payment_method" value="wechat">
+              <span class="pay-radio"></span>
+              <span class="pay-logo wechat">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M9.1 4.2C5.7 4.2 2.9 6.5 2.9 9.3c0 1.6.9 3 2.3 3.9l-.6 1.9 2.2-1.1c.7.2 1.5.4 2.3.4.3 0 .6 0 .9-.1-.2-.5-.3-1.1-.3-1.7 0-2.6 2.5-4.7 5.6-4.7h.6c-.6-2.1-3.2-3.7-6.8-3.7Zm-2.2 4.1a.8.8 0 1 1 0-1.6.8.8 0 0 1 0 1.6Zm4.4 0a.8.8 0 1 1 0-1.6.8.8 0 0 1 0 1.6Z"/><path d="M15.3 10.4c-2.7 0-4.9 1.8-4.9 4s2.2 4 4.9 4c.6 0 1.2-.1 1.8-.3l1.8.9-.5-1.5c1.1-.7 1.8-1.9 1.8-3.2 0-2.1-2.2-3.9-4.9-3.9Zm-1.6 3.3a.7.7 0 1 1 0-1.4.7.7 0 0 1 0 1.4Zm3.2 0a.7.7 0 1 1 0-1.4.7.7 0 0 1 0 1.4Z"/></svg>
+              </span>
+              <span class="pay-text"><strong>微信支付</strong><span>扫码完成付款</span></span>
+            </label>
+            <label class="pay-option" data-pay="alipay">
+              <input type="radio" name="payment_method" value="alipay">
+              <span class="pay-radio"></span>
+              <span class="pay-logo alipay">
+                <svg viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="6" fill="currentColor"/><text x="12" y="16.6" text-anchor="middle" font-size="12.5" font-weight="700" fill="#fff" font-family="PingFang SC, Microsoft YaHei, sans-serif">支</text></svg>
+              </span>
+              <span class="pay-text"><strong>支付宝</strong><span>跳转支付宝付款</span></span>
+            </label>
+          </div>
+          <div class="pay-hint" id="paymentHint">使用微信扫描收款码付款后，点击“我已完成付款”，商家在微信确认收款后订单自动生效。</div>
+        </section>
+      </div>
+
+      <aside class="checkout-right">
+        <div class="summary-card">
+          <h2>订单结算</h2>
+          <div id="summaryError" class="summary-error hidden" role="alert"></div>
+          <div class="summary-lines">
+            <div><span>商品件数</span><span id="sumCount">0 件</span></div>
+            <div><span>商品小计</span><span id="sumSubtotal">￥0.00</span></div>
+            <div><span>运费</span><span id="sumShipping">待计算</span></div>
+          </div>
+          <div class="summary-divider"></div>
+          <div class="summary-total"><span>应付总额</span><span id="sumTotal" class="price"></span></div>
+          <div class="summary-submit-wrap">
+            <button class="btn btn-primary" id="submitOrderBtn" type="button">提交订单</button>
+          </div>
+          <p class="summary-agree">提交订单即表示您已阅读并同意<a id="policyLink" href="javascript:void(0)" role="button">《购买与售后须知》</a></p>
+          <div class="summary-trust">
+            <span><i>✓</i>产地直发 · 正品保障</span>
+            <span><i>✓</i>满 99 元包邮，结算自动计算</span>
+            <span><i>✓</i>支付状态可查，售后有保障</span>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <div class="checkout-mobile-bar" id="checkoutMobileBar">
+    <div class="m-total"><small>应付总额</small><span id="mobileTotal" class="price"></span></div>
+    <button class="btn btn-primary" id="mobileSubmitBtn" type="button">提交订单</button>
+  </div>
+
+  <footer class="checkout-footer">临朐好品推荐官 · 山东潍坊临朐<span>|</span>满 99 元包邮<span>|</span>支持微信收款码 / 微信支付 / 支付宝</footer>
+
+  <div class="modal" id="policyModal" role="dialog" aria-modal="true" aria-label="购买与售后须知">
+    <div class="modal-card" style="max-width:560px">
+      <div class="modal-header">
+        <h2>购买与售后须知</h2>
+        <button class="icon-button" id="closePolicy" type="button" aria-label="关闭">×</button>
+      </div>
+      <div class="rich-content" style="font-size:13.5px;margin:0">
+        <p><strong>发货时效：</strong>现货商品默认 48 小时内从山东临朐仓发出，如遇节假日顺延。</p>
+        <p><strong>运费说明：</strong>运费按收货地址与所选运费模板实时计算，订单商品小计满 99 元自动包邮。</p>
+        <p><strong>支付说明：</strong>选择微信收款码付款后，请点击“我已完成付款”，商家确认收款后订单自动生效；如中途关闭支付窗口，可在订单详情页继续支付。</p>
+        <p><strong>售后说明：</strong>食品类商品签收后请及时检查，如有破损、变质等质量问题，请保留包装并联系商家处理。</p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var q = window.__LQ_QUERY__ || '';
+      document.write('<script src="/sharecode.js' + q + '"><\/script>');
+      document.write('<script src="/regions.js' + q + '"><\/script>');
+      document.write('<script src="/pay.js' + q + '" defer><\/script>');
+      document.write('<script src="/checkout.js' + q + '" defer><\/script>');
+    })();
+  </script>
+</body>
+</html>

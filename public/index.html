@@ -3,10 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>临朐好品推荐官 | 山东临朐特产精选</title>
-  <meta name="description" content="临朐好品推荐官，精选临朐山楂条、板栗仁等地方好物，支持微信支付、支付宝与物流查询。">
+  <title>临朐好品推荐官 | 山东临朐特产精选 · 产地直发</title>
+  <link rel="icon" type="image/svg+xml" href="/images/logo.svg">
+  <meta name="description" content="临朐好品推荐官，精选临朐山楂条、板栗仁等地方好物。产地直发，满 99 元包邮，支持微信收款码、微信支付与支付宝。">
   <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
-    <script>
+  <script>
     (function () {
       var KEY = 'lq_sharecode', code = '';
       try { code = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
@@ -15,134 +16,258 @@
       window.__LQ_SHARE_CODE__ = code;
       window.__LQ_QUERY__ = code ? '?sharecode=' + encodeURIComponent(code) : '';
       document.write('<link rel="stylesheet" href="/styles.css' + window.__LQ_QUERY__ + '">');
+      document.write('<link rel="stylesheet" href="/shop.css' + window.__LQ_QUERY__ + '">');
     })();
   </script>
 </head>
-<body>
-  <header class="site-header">
-    <a class="brand" href="/">
-      <img src="/images/logo.svg" alt="临朐好品推荐官标识">
-      <span>临朐好品推荐官<small>LINQU GOODS</small></span>
-    </a>
-    <nav class="nav">
-      <a href="#products">好品精选</a>
-      <a href="#lookup">订单查询</a>
-      <a href="/admin">后台管理</a>
-      <button class="cart-button" id="cartButton" type="button">购物车 <span id="cartCount">0</span></button>
-    </nav>
+<body class="shop-body home-page">
+  <div class="promo-bar">
+    <div class="promo-inner">
+      <div class="promo-left"><span class="promo-dot"></span>临朐原产地直发 · 满 99 元包邮 · 当季好物现货</div>
+      <div class="promo-right">
+        <a href="#lookup">订单查询</a><i></i>
+        <a href="/admin">商家后台</a>
+      </div>
+    </div>
+  </div>
+
+  <header class="shop-header" id="shopHeader">
+    <div class="header-inner">
+      <a class="shop-brand" href="/" aria-label="临朐好品推荐官首页">
+        <img src="/images/logo.svg" alt="临朐好品推荐官">
+        <span class="shop-brand-text">
+          <strong>临朐好品推荐官</strong>
+          <small>LINQU SELECTED GOODS</small>
+        </span>
+      </a>
+      <nav class="shop-nav" aria-label="主导航">
+        <a href="/">首页</a>
+        <a href="#products">当季好品</a>
+        <a href="#story">产地故事</a>
+        <a href="#lookup">订单查询</a>
+      </nav>
+      <form class="header-search" id="searchForm" role="search" action="/">
+        <input id="searchInput" type="search" placeholder="搜索好物：山楂条、板栗仁…" aria-label="搜索商品" autocomplete="off">
+        <button type="submit" aria-label="搜索">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.2 4.2"/></svg>
+        </button>
+      </form>
+      <div class="header-actions">
+        <a class="header-link" href="#lookup" title="订单查询">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h12v17H6z"/><path d="M9 8h6M9 12h6M9 16h3.5"/></svg>
+          <span>我的订单</span>
+        </a>
+        <button class="cart-button" id="cartButton" type="button" aria-label="打开购物车">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 4h2.2l2.1 10.6a1.6 1.6 0 0 0 1.6 1.3h8a1.6 1.6 0 0 0 1.6-1.2l1.4-6.4H6.6"/><circle cx="9.6" cy="19.4" r="1.3"/><circle cx="16.6" cy="19.4" r="1.3"/></svg>
+          <span>购物车</span><b id="cartCount">0</b>
+        </button>
+      </div>
+    </div>
   </header>
 
   <main>
-    <section class="hero">
+    <!-- Hero -->
+    <section class="hero-v2">
       <div class="hero-inner">
-        <span class="eyebrow">来自山东临朐的诚意之选</span>
-        <h1>把家乡好味道<br>装进每一份订单</h1>
-        <p>从果园到车间，从山楂条到板栗仁，临朐好品推荐官只挑当季、地道、吃得放心的本地好物。</p>
-        <div class="hero-actions">
-          <button class="btn btn-light" id="heroShop" type="button">挑选好品</button>
-          <a class="btn btn-ghost" href="#lookup" style="color:#fff;border-color:rgba(255,255,255,.55)">查询我的订单</a>
+        <div class="hero-copy">
+          <span class="hero-eyebrow"><i></i>山东临朐 · 原产地直发</span>
+          <h1>沂山好风物<br><em>一口尝到临朐味</em></h1>
+          <p>从枝头到舌尖，只选当季鲜果与地道手艺。山楂条的酸甜、板栗仁的软糯，都是家乡人待客的诚意。</p>
+          <div class="hero-cta">
+            <button class="btn btn-primary btn-lg" id="heroShop" type="button">
+              挑选当季好品
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+            </button>
+            <a class="btn btn-ghost btn-lg" href="#story">了解产地故事</a>
+          </div>
+          <div class="hero-trust">
+            <div><strong>源头直发</strong><span>山东临朐仓发货</span></div>
+            <div><strong>满 99 包邮</strong><span>全国快递配送</span></div>
+            <div><strong>放心支付</strong><span>微信 / 支付宝</span></div>
+          </div>
+        </div>
+        <div class="hero-visual" aria-hidden="true">
+          <span class="hero-blob"></span>
+          <div class="hero-card hero-card-main">
+            <img src="/images/hawthorn-strips.svg" alt="">
+            <span class="hero-tag hero-tag-red">当季热卖</span>
+          </div>
+          <div class="hero-card hero-card-sub">
+            <img src="/images/chestnut-kernels.svg" alt="">
+            <span class="hero-tag hero-tag-gold">软糯回甘</span>
+          </div>
+          <div class="hero-float hero-float-top">产地直发<small>山东 · 临朐</small></div>
+          <div class="hero-float hero-float-bottom"><b>满 99</b><span>包邮到家</span></div>
         </div>
       </div>
     </section>
 
-    <section class="section" id="products">
-      <div class="section-head">
-        <div>
-          <h2>当季好品</h2>
-          <p>产地直发，库存实时更新，先看详情再下单。</p>
+    <!-- 服务保障 -->
+    <div class="benefits-wrap">
+      <div class="benefits-strip">
+        <div class="benefit">
+          <span class="benefit-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-2.6 7-9V5.4L12 3 5 5.4V12c0 6.4 7 9 7 9Z"/><path d="m9 12 2.2 2.2L15.2 10"/></svg></span>
+          <div><strong>产地直发</strong><span>山东临朐仓直发全国</span></div>
+        </div>
+        <div class="benefit">
+          <span class="benefit-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/><circle cx="12" cy="12" r="3.6"/></svg></span>
+          <div><strong>当季鲜制</strong><span>当季原料，少添加</span></div>
+        </div>
+        <div class="benefit">
+          <span class="benefit-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5z"/><path d="M3.5 7.5 12 12l8.5-4.5M12 12v9"/></svg></span>
+          <div><strong>满 99 包邮</strong><span>全国快递，满额即免</span></div>
+        </div>
+        <div class="benefit">
+          <span class="benefit-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h3.5"/></svg></span>
+          <div><strong>安心支付</strong><span>微信收款码 / 微信 / 支付宝</span></div>
         </div>
       </div>
-      <div class="product-grid" id="productGrid"></div>
-      <div class="feature-strip">
-        <div class="feature"><strong>产地精选</strong><span>山东潍坊临朐本地货源，产地直发。</span></div>
-        <div class="feature"><strong>安全支付</strong><span>支持微信支付、支付宝，回调验签保障资金状态。</span></div>
-        <div class="feature"><strong>物流可查</strong><span>后台录入单号，配置密钥后可展示实时轨迹。</span></div>
-        <div class="feature"><strong>售后无忧</strong><span>订单与手机号绑定查询，问题件可追溯。</span></div>
+    </div>
+
+    <!-- 商品列表 -->
+    <section class="shop-section" id="products">
+      <div class="section-head-v2">
+        <div>
+          <span class="eyebrow-v2">Seasonal Picks</span>
+          <h2>当季好品，件件用心</h2>
+          <p>产地直发，库存实时更新；先看详情，再放心下单。</p>
+        </div>
+        <span class="section-side-note"><i></i>今日可发 · 满 99 包邮</span>
+      </div>
+      <div class="catalog-toolbar">
+        <div class="chips" id="categoryChips" role="tablist" aria-label="商品分类"></div>
+        <div class="toolbar-right">
+          <span class="catalog-count" id="productCount"></span>
+          <label class="sort-select">
+            <select id="sortSelect" aria-label="排序方式">
+              <option value="default">综合排序</option>
+              <option value="priceAsc">价格从低到高</option>
+              <option value="priceDesc">价格从高到低</option>
+              <option value="stock">库存优先</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <div class="product-grid-v2" id="productGrid">
+        <div class="catalog-skeleton"><div class="sk-card"></div><div class="sk-card"></div></div>
       </div>
     </section>
 
-    <section class="section" id="lookup" style="padding-top:0">
-      <div class="section-head">
-        <div>
+    <!-- 服务承诺 -->
+    <section class="promo-section">
+      <div class="promo-band-2">
+        <div class="promo-copy">
+          <div class="promo-eyebrow">SERVICE PROMISE</div>
+          <h2>好品不贵，服务到位</h2>
+          <p>从下单到收货，每一步都有保障。满 99 元包邮自动生效，支持微信收款码、微信支付与支付宝，订单与手机号绑定，随时可查。</p>
+        </div>
+        <div class="promo-points">
+          <div class="promo-point"><span>满额包邮</span><b>满 99 元免运费</b></div>
+          <div class="promo-point"><span>发货时效</span><b>48 小时内发货</b></div>
+          <div class="promo-point"><span>物流可查</span><b>单号轨迹实时查询</b></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 产地故事 -->
+    <section class="shop-section story-section" id="story">
+      <div class="story-grid">
+        <div class="story-copy">
+          <span class="eyebrow-v2">Our Story</span>
+          <h2>好山好水，才养得出<br>这一口临朐味</h2>
+          <p>临朐地处山东潍坊南部，沂山、嵩山环抱，山地昼夜温差大、日照足。山坡上的山楂树与板栗树，把一整年的阳光雨露都存进了果实里。</p>
+          <p>我们只做一件事：把当季采收的本地好物，用尽量简单的方式做好，再从临朐直接寄到你手上。</p>
+          <div class="story-quote">“不追求花哨的口味，只想让你吃到果子原本的酸甜与软糯。”</div>
+          <a class="btn btn-primary" href="#products">去挑一份临朐好味</a>
+        </div>
+        <div class="story-cards">
+          <div class="story-card">
+            <span class="story-num">01</span>
+            <div><h3>沂山脚下，好山好水</h3><p>鲁中山区腹地，光照充足、昼夜温差大，山楂与板栗风味更足。</p></div>
+          </div>
+          <div class="story-card">
+            <span class="story-num">02</span>
+            <div><h3>当季采收，少添加</h3><p>当季鲜果进厂，低温慢烘、原味轻加工，保留自然果香与口感。</p></div>
+          </div>
+          <div class="story-card">
+            <span class="story-num">03</span>
+            <div><h3>产地直发，全程可查</h3><p>山东临朐仓发货，订单绑定手机号，支付与物流状态随时查询。</p></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 订单查询 -->
+    <section class="shop-section lookup-section" id="lookup">
+      <div class="lookup-card">
+        <div class="lookup-intro">
+          <span class="eyebrow-v2">Order Tracking</span>
           <h2>订单查询</h2>
-          <p>输入订单号和下单手机号，查看支付、发货与物流状态。</p>
+          <p>输入订单号和下单手机号，查看支付状态、发货进度与物流轨迹。</p>
+          <div class="lookup-tips">
+            <span><i>✓</i>订单号在支付成功页与短信通知中可查看</span>
+            <span><i>✓</i>必须填写下单时使用的手机号</span>
+            <span><i>✓</i>已发货订单可查看实时快递轨迹</span>
+          </div>
         </div>
-      </div>
-      <div class="order-summary">
-        <div class="form-grid">
-          <label class="field">订单号<input id="lookupOrderNo" placeholder="例如 LQ261217ABC123"></label>
-          <label class="field">下单手机号<input id="lookupPhone" placeholder="请输入下单手机号" maxlength="11"></label>
-        </div>
-        <button class="btn btn-primary" id="lookupButton" type="button" style="margin-top:14px">查询订单</button>
-        <div id="lookupResult"></div>
+        <form class="lookup-form" id="lookupForm" novalidate>
+          <label class="field">订单号
+            <input id="lookupOrderNo" placeholder="例如 LQ261217ABC123" autocomplete="off">
+          </label>
+          <label class="field">下单手机号
+            <input id="lookupPhone" placeholder="请输入 11 位手机号" maxlength="11" inputmode="numeric" autocomplete="off">
+          </label>
+          <button class="btn btn-primary" id="lookupButton" type="submit">查询订单</button>
+          <div id="lookupResult"></div>
+        </form>
       </div>
     </section>
   </main>
 
-  <footer class="footer">临朐好品推荐官 · 山东潍坊临朐 · 本站点支持自托管部署与支付渠道扩展</footer>
+  <footer class="shop-footer">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <img src="/images/logo.svg" alt="临朐好品推荐官">
+        <strong>临朐好品推荐官</strong>
+        <p>精选山东临朐本地好物，产地直发、少添加、可追溯。让家乡的味道，简单抵达。</p>
+      </div>
+      <div class="footer-col">
+        <h4>购物指南</h4>
+        <a href="#products">当季好品</a>
+        <a href="#story">产地故事</a>
+        <a href="#lookup">订单查询</a>
+      </div>
+      <div class="footer-col">
+        <h4>配送与支付</h4>
+        <span>满 99 元包邮</span>
+        <span>微信收款码付款</span>
+        <span>微信支付 / 支付宝</span>
+      </div>
+      <div class="footer-col">
+        <h4>商家服务</h4>
+        <a href="/admin">商家后台</a>
+        <a href="#lookup">订单查询</a>
+        <span>山东潍坊 · 临朐</span>
+      </div>
+    </div>
+    <div class="footer-bottom">© 2026 临朐好品推荐官 · 山东潍坊临朐 · 本站点支持自托管部署与支付渠道扩展</div>
+  </footer>
 
   <div class="overlay" id="overlay"></div>
 
   <aside class="drawer" id="cartDrawer" aria-label="购物车">
-    <div class="drawer-header">
-      <h2>购物车</h2>
-      <button class="icon-button" id="closeCart" type="button" aria-label="关闭">x</button>
+    <div class="drawer-head">
+      <h2 class="drawer-title">购物车 <small id="drawerCount">0 件商品</small></h2>
+      <button class="drawer-close" id="closeCart" type="button" aria-label="关闭购物车">×</button>
     </div>
-    <div id="cartItems"></div>
-    <div class="drawer-footer">
-      <div class="total-row"><span>合计</span><strong id="cartTotal">￥0.00</strong></div>
-      <button class="btn btn-primary" id="goCheckout" type="button" style="width:100%">去结算</button>
+    <div class="drawer-ship" id="cartShip"></div>
+    <div class="drawer-body" id="cartItems"></div>
+    <div class="drawer-foot">
+      <div class="drawer-total"><span>商品合计</span><span id="cartTotal" class="price"></span></div>
+      <button class="btn btn-primary btn-block" id="goCheckout" type="button">去结算</button>
+      <p class="drawer-hint">满 99 元包邮 · 支持微信 / 支付宝 · 产地直发</p>
     </div>
   </aside>
-
-  <div class="modal" id="productModal" role="dialog" aria-modal="true">
-    <div class="modal-card">
-      <div class="modal-header">
-        <h2>商品详情</h2>
-        <button class="icon-button" id="closeProductModal" type="button" aria-label="关闭">x</button>
-      </div>
-      <div id="productModalBody"></div>
-    </div>
-  </div>
-
-  <div class="modal" id="checkoutModal" role="dialog" aria-modal="true">
-    <div class="modal-card">
-      <div class="modal-header">
-        <h2>填写收货信息</h2>
-        <button class="icon-button" id="closeCheckout" type="button" aria-label="关闭">x</button>
-      </div>
-      <form id="checkoutForm">
-        <div class="form-grid">
-          <label class="field">收货人<input name="customer_name" required placeholder="姓名"></label>
-          <label class="field">手机号<input name="phone" required maxlength="11" placeholder="11位手机号"></label>
-          <label class="field">省份<input name="province" placeholder="山东省"></label>
-          <label class="field">城市<input name="city" placeholder="潍坊市"></label>
-          <label class="field">区县<input name="district" placeholder="临朐县"></label>
-          <label class="field full">详细地址<input name="address" required placeholder="街道、门牌号等"></label>
-          <label class="field full">备注<input name="note" placeholder="选填"></label>
-        </div>
-        <div class="shipping-quote" id="shippingQuote"></div>
-        <div style="margin:18px 0 10px;font-weight:700">选择支付方式</div>
-        <div class="payment-options">
-          <label class="payment-option"><input type="radio" name="payment_method" value="wechat_qr" checked><span>微信收款码（推荐 · 扫码付款）</span></label>
-          <label class="payment-option"><input type="radio" name="payment_method" value="wechat"><span>微信支付（商户扫码）</span></label>
-          <label class="payment-option"><input type="radio" name="payment_method" value="alipay"><span>支付宝（手机网站支付）</span></label>
-        </div>
-        <div class="notice" id="paymentNotice" style="margin:14px 0">使用微信收款码付款后，请在支付窗口点击“我已完成付款”，商家在微信确认收款后订单自动生效。</div>
-        <button class="btn btn-primary" type="submit" style="width:100%">提交订单并支付</button>
-      </form>
-    </div>
-  </div>
-
-  <div class="modal" id="payModal" role="dialog" aria-modal="true">
-    <div class="modal-card">
-      <div class="modal-header">
-        <h2 id="payModalTitle">完成支付</h2>
-        <button class="icon-button" id="closePayModal" type="button" aria-label="关闭">x</button>
-      </div>
-      <div id="payModalBody"></div>
-    </div>
-  </div>
 
   <script>
     (function () {

@@ -1,10 +1,11 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>订单详情 - 临朐好品推荐官</title>
-    <script>
+  <link rel="icon" type="image/svg+xml" href="/images/logo.svg">
+  <script>
     (function () {
       var KEY = 'lq_sharecode', code = '';
       try { code = new URLSearchParams(location.search).get('sharecode') || ''; } catch (e) {}
@@ -13,26 +14,53 @@
       window.__LQ_SHARE_CODE__ = code;
       window.__LQ_QUERY__ = code ? '?sharecode=' + encodeURIComponent(code) : '';
       document.write('<link rel="stylesheet" href="/styles.css' + window.__LQ_QUERY__ + '">');
+      document.write('<link rel="stylesheet" href="/shop.css' + window.__LQ_QUERY__ + '">');
     })();
   </script>
 </head>
-<body>
-  <header class="site-header">
-    <a class="brand" href="/">
-      <img src="/images/logo.svg" alt="临朐好品推荐官标识">
-      <span>临朐好品推荐官<small>LINQU GOODS</small></span>
-    </a>
-    <nav class="nav"><a href="/">返回商城</a><a href="/#lookup">订单查询</a></nav>
+<body class="shop-body order-page">
+  <header class="shop-header">
+    <div class="header-inner">
+      <a class="shop-brand" href="/" aria-label="临朐好品推荐官首页">
+        <img src="/images/logo.svg" alt="临朐好品推荐官">
+        <span class="shop-brand-text">
+          <strong>临朐好品推荐官</strong>
+          <small>LINQU SELECTED GOODS</small>
+        </span>
+      </a>
+      <nav class="shop-nav" aria-label="主导航">
+        <a href="/">首页</a>
+        <a href="/#products">当季好品</a>
+        <a href="/#lookup">订单查询</a>
+      </nav>
+      <div class="header-actions" style="margin-left:auto">
+        <a class="header-link" href="/#lookup" title="订单查询">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h12v17H6z"/><path d="M9 8h6M9 12h6M9 16h3.5"/></svg>
+          <span>订单查询</span>
+        </a>
+        <a class="btn btn-primary btn-sm" href="/">继续逛逛</a>
+      </div>
+    </div>
   </header>
-  <main class="section" style="max-width:860px">
-    <div class="section-head"><div><h2>订单详情</h2><p id="orderSubtitle">正在加载订单...</p></div></div>
-    <div id="orderRoot"></div>
+
+  <main class="order-main">
+    <div id="orderRoot">
+      <div class="order-status-card">
+        <div class="sk" style="height:22px;width:38%;margin-bottom:14px"></div>
+        <div class="sk" style="height:14px;width:62%;margin-bottom:22px"></div>
+        <div class="sk" style="height:42px;width:100%;"></div>
+      </div>
+      <div class="sk" style="height:180px;width:100%;border-radius:20px;"></div>
+    </div>
   </main>
-  <footer class="footer">临朐好品推荐官 · 订单与手机号绑定查询</footer>
+
+  <footer class="checkout-footer">临朐好品推荐官 · 山东潍坊临朐<span>|</span>订单与手机号绑定查询<span>|</span>满 99 元包邮</footer>
+
   <script>
     (function () {
       var q = window.__LQ_QUERY__ || '';
       document.write('<script src="/sharecode.js' + q + '"><\/script>');
+      document.write('<script src="/pay.js' + q + '" defer><\/script>');
       document.write('<script src="/order.js' + q + '" defer><\/script>');
     })();
   </script>
