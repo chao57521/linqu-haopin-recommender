@@ -85,6 +85,16 @@ router.get('/orders/:orderNo', (req, res, next) => {
   }
 });
 
+// 当前可用的支付方式（供结算页按真实配置动态展示）
+router.get('/pay/methods', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    paymentMode: payments.paymentMode(),
+    demo: payments.useDemo(),
+    methods: payments.availableMethods()
+  });
+});
+
 router.post('/pay/create', asyncRoute(async (req, res) => {
   const { orderNo, phone, method } = req.body || {};
   const order = verifyOrderPhone(orders.getOrderByNo(orderNo), phone);
@@ -94,14 +104,16 @@ router.post('/pay/create', asyncRoute(async (req, res) => {
   if (order.status === 'cancelled') {
     return res.status(400).json({ error: '订单已取消，请重新下单' });
   }
-  const result = await payments.createPayment(order, method || order.payment_method || 'demo');
+  const result = await payments.createPayment(order, method || order.payment_method || 'wechat_qr', {
+    userAgent: req.headers['user-agent'] || ''
+  });
   return res.json(result);
 }));
 
 router.post('/pay/demo/confirm', (req, res, next) => {
   try {
-    if (payments.paymentMode() === 'live') {
-      const error = new Error('正式支付模式下不可使用演示支付');
+    if (payments.paymentMode() !== 'demo') {
+      const error = new Error('演示支付仅在 PAYMENT_MODE=demo 时可用');
       error.statusCode = 403;
       throw error;
     }

@@ -215,6 +215,7 @@
     `).join('');
 
     const showSuccessBanner = fromPaid && order.payment_status === 'paid' && order.status !== 'cancelled' && order.status !== 'refunded';
+    const waitingPayConfirm = fromPaid && order.payment_status !== 'paid' && order.status === 'pending_payment';
     const cancelledNote = order.status === 'cancelled'
       ? '<div class="order-cancelled-note">订单已取消：超时未支付或已退款订单会自动归还库存，您可以选择其他好物重新下单。</div>'
       : '';
@@ -225,6 +226,12 @@
         <div class="order-banner">
           ${ICONS.check}
           <span>支付成功！感谢您的购买，我们会尽快为您安排发货。</span>
+        </div>
+      ` : ''}
+      ${waitingPayConfirm ? `
+        <div class="order-banner order-banner-pending" id="payConfirmBanner">
+          <span class="spinner"></span>
+          <span>正在确认支付结果，请稍候……如您已完成付款，订单状态会自动更新。</span>
         </div>
       ` : ''}
 
@@ -315,6 +322,25 @@
     }
   }
 
+  let payCheckTimer = null;
+  let payCheckAttempts = 0;
+
+  // 支付宝/微信支付完成后跳回订单页，异步通知可能晚几秒到达，短暂自动轮询刷新状态
+  function schedulePayConfirmCheck() {
+    if (!fromPaid || !order || order.payment_status === 'paid' || order.status !== 'pending_payment') return;
+    if (payCheckTimer || payCheckAttempts >= 10) return;
+    payCheckTimer = setTimeout(async () => {
+      payCheckTimer = null;
+      payCheckAttempts += 1;
+      await loadOrder(true);
+      if (order && order.payment_status === 'paid') {
+        toast('支付成功');
+        return;
+      }
+      schedulePayConfirmCheck();
+    }, 2500);
+  }
+
   async function loadOrder(silent) {
     if (!orderNo || !phone) {
       $('#orderRoot').innerHTML = `
@@ -333,6 +359,7 @@
       order = data.order;
       renderOrder();
       if (order.shipment && !tracking) loadTracking(true);
+      schedulePayConfirmCheck();
     } catch (error) {
       if (silent) return;
       $('#orderRoot').innerHTML = `

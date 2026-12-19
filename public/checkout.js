@@ -33,6 +33,7 @@
     quoteTimer: null,
     selectedTemplateId: 0,
     paymentMethod: 'wechat_qr',
+    payInfo: null,
     submitting: false
   };
 
@@ -891,8 +892,54 @@
   function setPaymentMethod(method) {
     state.paymentMethod = method;
     $$('.pay-option').forEach((label) => label.classList.toggle('selected', label.dataset.pay === method));
+    const input = $(`.pay-option[data-pay="${method}"] input`);
+    if (input && !input.disabled) input.checked = true;
     const hint = $('#paymentHint');
     if (hint) hint.textContent = PAY_HINTS[method] || '';
+  }
+
+  // 按后端真实支付配置动态展示支付方式：
+  // 已配置真实微信/支付宝时隐藏“个人收款码”，默认选中真实通道；都未配置时保留收款码。
+  function applyPaymentMethods(info) {
+    const methods = (info && info.methods) || {};
+    const hasReal = Boolean(methods.wechat || methods.alipay);
+    const visible = {
+      wechat_qr: !hasReal,
+      wechat: Boolean(methods.wechat),
+      alipay: Boolean(methods.alipay)
+    };
+    $$('.pay-option[data-pay]').forEach((label) => {
+      const key = label.dataset.pay;
+      if (key === 'demo') return;
+      const show = key in visible ? visible[key] : true;
+      label.style.display = show ? '' : 'none';
+      const input = label.querySelector('input');
+      if (input) input.disabled = !show;
+    });
+    const grid = $('#paymentOptions');
+    if (grid) grid.style.setProperty('--pay-cols', String(Math.min(Math.max(Object.keys(visible).filter((key) => visible[key]).length, 1), 3)));
+    const order = ['wechat', 'alipay', 'wechat_qr'];
+    const preferred = order.find((key) => visible[key] && $(`.pay-option[data-pay="${key}"]`));
+    if (!preferred) return;
+    // “推荐”角标跟随默认支付方式
+    const badge = $('.pay-badge');
+    const target = $(`.pay-option[data-pay="${preferred}"]`);
+    if (badge && target && badge.parentElement !== target) target.appendChild(badge);
+    setPaymentMethod(preferred);
+  }
+
+  async function loadPaymentMethods() {
+    try {
+      const response = await fetch('/api/pay/methods');
+      if (!response.ok) throw new Error('支付方式加载失败');
+      const info = await response.json();
+      state.payInfo = info;
+      applyPaymentMethods(info);
+      return info;
+    } catch (error) {
+      setPaymentMethod('wechat_qr');
+      return null;
+    }
   }
 
   function addDemoOption() {
@@ -1157,8 +1204,9 @@
   async function init() {
     bindStaticEvents();
     fillProvinces('', '', '');
-    if (new URLSearchParams(window.location.search).get('demo') === '1') addDemoOption();
-    setPaymentMethod('wechat_qr');
+    const payInfo = await loadPaymentMethods();
+    const allowDemo = Boolean(payInfo && payInfo.paymentMode === 'demo');
+    if (new URLSearchParams(window.location.search).get('demo') === '1' && allowDemo) addDemoOption();
 
     const buy = readBuyNow();
     if (buy) {

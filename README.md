@@ -13,8 +13,8 @@
 - 订单链路：下单锁定库存、按运费模板实时试算运费、30 分钟未支付自动取消并归还库存。
 - 支付：
   - 微信收款码（默认）：内置个人收款码图片，用户扫码付款后声明已付款，商家在后台核销确认，订单才生效。无需商户号即可使用，适合个人/小店起步。
-  - 微信支付 V3 Native 扫码下单，回调验签与 AES-256-GCM 解密。
-  - 支付宝手机网站支付，RSA2 签名与异步通知验签。
+  - 微信支付 V3 Native 扫码下单（自动设置订单有效期），回调验签、AES-256-GCM 解密与商户号/AppID/金额校验。
+  - 支付宝电脑网站支付 / 手机网站支付（按浏览器自动选择，可用 `ALIPAY_PRODUCT` 固定），RSA2 签名与异步通知验签。
   - 回调处理增加**金额校验、幂等去重与完整日志**（`payment_callbacks`），后台「支付回调」页可查验签结果与处理结论。
   - `PAYMENT_MODE=auto/demo/live` 三种模式，未配置商户参数时自动进入演示支付。
 - 物流：后台录入/修改快递公司、运单号、物流状态与备注，手动录入轨迹；配置密钥后可查实时轨迹并支持**快递100 + 快递鸟双通道自动切换**、**运单号自动识别快递公司**；客户可确认收货，订单流转至已完成。
@@ -88,41 +88,56 @@ docker compose up -d --build
 
 | PAYMENT_MODE | 行为 |
 | --- | --- |
-| `auto` | 默认。检测到任一渠道参数则走真实支付，否则演示支付。 |
-| `demo` | 强制演示支付，适合验收业务流程。 |
-| `live` | 强制真实支付；参数缺失时下单会报错，禁止演示支付接口。 |
+| `auto` | 默认。配置了真实渠道参数则走真实支付；未配置时结算页仅保留「微信收款码」（个人码），不会回退演示支付。 |
+| `demo` | 演示支付模式，仅用于本地验收（`scripts/verify.js` 使用），此时才允许演示支付接口。 |
+| `live` | 强制真实支付；未配置的渠道下单会返回明确错误，禁止演示支付接口。 |
 
 正式收款需要：已认证商户号、备案域名、HTTPS、可公网访问的回调地址，以及商户私钥/平台证书。回调地址必须与商户后台配置一致。
 
+### 配置方式
+
+两种方式二选一，环境变量 / `.env` 优先于本地配置文件：
+
+- **自托管**：复制 `.env.example` 为 `.env` 填写参数。
+- **托管部署 / 不想把密钥放进环境变量**：复制 `server/payment-config.example.js` 为 `server/payment-config.js` 填写同样的键值。`payment-config.js`、`*.pem`、`*.key` 已加入 `.gitignore`，不会提交到 GitHub；服务启动时由 `server/payment-env.js` 读入。
+
+正式收款建议把 `PAYMENT_MODE` 设为 `live`：禁止演示支付接口，某个渠道未配置完整时会返回明确的错误提示；结算页会根据 `/api/pay/methods` 只展示已配置的真实渠道并默认选中（例如只配置微信支付时只显示微信支付），未配置真实渠道时仅保留「微信收款码」。演示支付只在 `PAYMENT_MODE=demo` 下可用，不再随 `auto` 模式开放。
+
+> 托管站点（`*.app.workbuddy.host` 带 `sharecode` 访问的网关）要求所有请求携带分享码，微信/支付宝服务器的回调不会带 cookie，因此必须把 `APP_SHARE_CODE` 设为站点的分享码（或在 `*_NOTIFY_URL` 里直接写好 `?sharecode=...`），否则回调会被网关 403 拦截，付款后订单不会自动变为已支付。  
+> 微信与支付宝后台都不需要单独「配置回调地址」，回调 URL 随下单请求传给平台；请确保 `APP_BASE_URL` 为公网可访问的 https 域名。
+
 ### 微信支付 V3（Native 扫码）
 
-在 `.env` 中配置：
+需要：已开通 **Native 支付** 的微信支付商户号，以及与商户号绑定的 AppID（公众号 / 小程序 / 开放平台均可）；在商户平台「账户中心 → API 安全」获取 APIv3 密钥、申请商户 API 证书（`apiclient_key.pem` 与证书序列号），并下载「微信支付公钥」（`pub_key.pem`，新商户默认公钥模式；老商户也可改用平台证书）。
 
 ```text
 WECHAT_APP_ID=wx...
-WECHAT_MCH_ID=...
-WECHAT_MCH_SERIAL_NO=商户证书序列号
-WECHAT_MCH_PRIVATE_KEY_PATH=/绝对路径/apiclient_key.pem
-WECHAT_PAY_APIV3_KEY=APIv3密钥
-WECHAT_PAY_PLATFORM_PUBLIC_KEY_PATH=/绝对路径/wechatpay_platform_cert.pem
-WECHAT_PAY_NOTIFY_URL=https://你的域名/api/pay/wechat/notify
+WECHAT_MCH_ID=商户号
+WECHAT_MCH_SERIAL_NO=商户 API 证书序列号
+WECHAT_MCH_PRIVATE_KEY_PATH=apiclient_key.pem 的路径
+WECHAT_PAY_APIV3_KEY=APIv3 密钥（32 位）
+WECHAT_PAY_PLATFORM_PUBLIC_KEY_PATH=pub_key.pem 的路径（平台证书模式用 WECHAT_PAY_PLATFORM_CERT_PATH）
+WECHAT_PAY_NOTIFY_URL=可留空，自动取 https://APP_BASE_URL/api/pay/wechat/notify?sharecode=...
 ```
 
-私钥与平台证书也支持直接写入 `WECHAT_MCH_PRIVATE_KEY`、`WECHAT_PAY_PLATFORM_PUBLIC_KEY`，换行请使用 `\n`。回调验签、解密与支付状态更新已经实现。
+私钥与微信支付公钥也支持直接写入 `WECHAT_MCH_PRIVATE_KEY`、`WECHAT_PAY_PLATFORM_PUBLIC_KEY`，换行写成 `\n`；路径可写绝对路径或相对项目根目录。下单会自动带上订单 30 分钟有效期的 `time_expire`；回调验签、AES-256-GCM 解密、商户号/AppID 与金额校验均已实现。
 
-### 支付宝（手机网站支付）
+### 支付宝
 
-在 `.env` 中配置：
+需要：支付宝开放平台「网页/移动应用」的 APPID，在应用设置中配置 **RSA2 密钥** 得到应用私钥，并换取 **支付宝公钥**（不是应用公钥）；应用需绑定已签约的 **电脑网站支付** 和/或 **手机网站支付** 产品。下单接口的 `notify_url`、`return_url` 随请求传入，无需在后台单独配置。
 
 ```text
-ALIPAY_APP_ID=...
-ALIPAY_PRIVATE_KEY_PATH=/绝对路径/app_private_key.pem
-ALIPAY_PUBLIC_KEY_PATH=/绝对路径/alipay_public_key.pem
-ALIPAY_NOTIFY_URL=https://你的域名/api/pay/alipay/notify
-ALIPAY_RETURN_URL=https://你的域名/order.html
+ALIPAY_APP_ID=2021...
+ALIPAY_PRIVATE_KEY_PATH=应用私钥.pem 的路径（PKCS#8 或 PKCS#1 均可）
+ALIPAY_PUBLIC_KEY_PATH=支付宝公钥.pem 的路径
+ALIPAY_PRODUCT=auto        # auto 按浏览器自动选择；page 电脑网站支付；wap 手机网站支付
+ALIPAY_NOTIFY_URL=可留空，自动取 https://APP_BASE_URL/api/pay/alipay/notify?sharecode=...
+ALIPAY_RETURN_URL=可留空，自动取 https://APP_BASE_URL/order.html，回跳时追加 orderNo/phone/paid/sharecode
 ```
 
-应用私钥与支付宝公钥同样支持直接写入 `ALIPAY_PRIVATE_KEY`、`ALIPAY_PUBLIC_KEY`。接口使用 RSA2 签名，异步通知验签后更新订单。
+- 电脑端使用 `alipay.trade.page.pay`（`FAST_INSTANT_TRADE_PAY`），手机端使用 `alipay.trade.wap.pay`（`QUICK_WAP_WAY`）；如果只签约了其中一种，请把 `ALIPAY_PRODUCT` 固定为 `page` 或 `wap`。
+- 支付宝付款完成后同步跳回订单详情页；由于异步通知可能晚几秒到达，订单页会显示「正在确认支付结果」并自动轮询刷新，直到状态变为已支付。
+- 微信内置浏览器不支持跳转支付宝，手机端建议在系统浏览器中完成支付宝付款。
 
 ## 商品详情页（二级页面）
 
@@ -189,7 +204,7 @@ KUAIDI100_AUTO=1
 npm run verify
 ```
 
-脚本会验证：商品图库、运费试算、地址库、运费模板、物流公司、支付回调日志、下单与运费落库、演示支付、发货/改物流/录入轨迹、物流查询，并自动清理测试数据。若 `PAYMENT_MODE=live`，请先切回 `auto` 再执行。可用 `BASE_URL` 指定测试地址。
+脚本会验证：商品图库、运费试算、地址库、运费模板、物流公司、支付回调日志、下单与运费落库、演示支付、发货/改物流/录入轨迹、物流查询，并自动清理测试数据。`verify.js` 使用演示支付，请以 `PAYMENT_MODE=demo` 启动服务后再执行（`PAYMENT_MODE=demo npm start`）。可用 `BASE_URL` 指定测试地址。
 
 ## 目录结构
 

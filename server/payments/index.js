@@ -5,20 +5,44 @@ const QRCode = require('qrcode');
 const wechat = require('./wechat');
 const alipay = require('./alipay');
 
+// 与 orders.cancelExpiredOrders 保持一致：下单 30 分钟后未支付自动取消并归还库存
+const ORDER_TTL_MS = 30 * 60 * 1000;
+// 下单请求给支付平台的有效期比本地取消时间略早几秒，避免本地已取消却仍能付款
+const PAY_EXPIRE_BUFFER_MS = 5 * 1000;
+
 function paymentMode() {
   return process.env.PAYMENT_MODE || 'auto';
 }
 
+// 演示支付仅在显式 PAYMENT_MODE=demo 时可用（用于本地验收）；
+// auto / live 模式下不再回退演示支付，避免未配置商户参数时被绕过真实付款。
 function useDemo() {
-  const mode = paymentMode();
-  if (mode === 'demo') return true;
-  if (mode === 'live') return false;
-  return !(wechat.isConfigured() || alipay.isConfigured());
+  return paymentMode() === 'demo';
 }
 
-async function createPayment(order, method) {
-  // 个人收款码不依赖商户配置，始终可用，优先于演示支付分支
-  if (method === 'wechat_qr' || order.payment_method === 'wechat_qr') {
+function availableMethods() {
+  return {
+    wechat: wechat.isConfigured(),
+    alipay: alipay.isConfigured(),
+    wechat_qr: true
+  };
+}
+
+function paymentError(message) {
+  const error = new Error(message);
+  error.statusCode = 400;
+  return error;
+}
+
+function orderDeadline(order) {
+  const created = Date.parse(`${String(order.created_at || '').replace(' ', 'T')}Z`);
+  if (Number.isNaN(created)) return null;
+  return new Date(created + ORDER_TTL_MS);
+}
+
+async function createPayment(order, method, context = {}) {
+  // 个人收款码不依赖商户配置，始终可用
+  if (method === 'wechat_qr' || (!method && order.payment_method === 'wechat_qr')) {
     return {
       mode: 'wechat_qr',
       provider: 'wechat_qr',
@@ -29,20 +53,29 @@ async function createPayment(order, method) {
     };
   }
 
-  if (method === 'demo' || useDemo()) {
+  if (method === 'demo') {
+    if (!useDemo()) throw paymentError('演示支付仅在 PAYMENT_MODE=demo 时可用，请选择其他支付方式');
     return {
       mode: 'demo',
       provider: 'demo',
       message: '演示支付模式：配置商户参数后自动切换为真实支付',
-      demoUrl: `/demo-pay.html?orderNo=${encodeURIComponent(order.order_no)}&phone=${encodeURIComponent(order.phone)}`
+      demoUrl: `/demo-pay.html?orderNo=${encodeURIComponent(order.order_no)}&phone=${encodeURIComponent(order.phone || '')}`
     };
   }
 
+  const deadline = orderDeadline(order);
+  if (deadline && Date.now() >= deadline.getTime()) {
+    throw paymentError('订单已超过 30 分钟支付时限，请重新下单');
+  }
+  const expiresAt = deadline ? new Date(deadline.getTime() - PAY_EXPIRE_BUFFER_MS) : undefined;
+
   if (method === 'wechat') {
+    if (!wechat.isConfigured()) throw paymentError('微信支付尚未配置，请选择其他支付方式');
     const result = await wechat.createNativeOrder({
       orderNo: order.order_no,
       description: `临朐好品推荐官订单 ${order.order_no}`,
-      amountCents: order.total_cents
+      amountCents: order.total_cents,
+      expiresAt
     });
     const qrDataUrl = await QRCode.toDataURL(result.codeUrl, {
       width: 360,
@@ -53,15 +86,19 @@ async function createPayment(order, method) {
   }
 
   if (method === 'alipay') {
-    const result = await alipay.createWapPay({
+    if (!alipay.isConfigured()) throw paymentError('支付宝尚未配置，请选择其他支付方式');
+    const result = await alipay.createPay({
       orderNo: order.order_no,
-      subject: '临朐好品推荐官',
-      amountCents: order.total_cents
+      subject: `临朐好品推荐官订单 ${order.order_no}`,
+      amountCents: order.total_cents,
+      phone: order.phone || '',
+      userAgent: context.userAgent || '',
+      expiresAt
     });
     return { mode: 'redirect', provider: 'alipay', payUrl: result.payUrl };
   }
 
-  throw new Error('不支持的支付方式');
+  throw paymentError('不支持的支付方式');
 }
 
 function parseNotify(provider, req) {
@@ -103,6 +140,7 @@ function notifyEventId(event, req) {
 module.exports = {
   paymentMode,
   useDemo,
+  availableMethods,
   createPayment,
   parseNotify,
   notifyEventId

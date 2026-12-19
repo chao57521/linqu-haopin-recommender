@@ -2,13 +2,35 @@
 
 const crypto = require('crypto');
 const fs = require('fs');
+const path = require('path');
 
-function loadPem(valueEnv, pathEnv) {
+const ROOT_DIR = path.join(__dirname, '..', '..');
+
+function loadPem(valueEnv, ...pathEnvs) {
   const inline = process.env[valueEnv];
-  if (inline) return inline.replace(/\\n/g, '\n');
-  const filePath = process.env[pathEnv];
-  if (filePath && fs.existsSync(filePath)) return fs.readFileSync(filePath, 'utf8');
+  if (inline) return String(inline).replace(/\\n/g, '\n').trim();
+  for (const pathEnv of pathEnvs) {
+    const filePath = process.env[pathEnv];
+    if (!filePath) continue;
+    const candidates = path.isAbsolute(filePath)
+      ? [filePath]
+      : [path.resolve(filePath), path.resolve(ROOT_DIR, filePath)];
+    for (const file of candidates) {
+      if (fs.existsSync(file)) return fs.readFileSync(file, 'utf8').trim();
+    }
+  }
   return '';
+}
+
+function baseUrl() {
+  return String(process.env.APP_BASE_URL || 'http://localhost:3000').replace(/\/+$/, '');
+}
+
+// 线上托管网关要求所有请求带 sharecode，支付平台服务器回调时不会带 cookie，
+// 因此回调地址必须自带 sharecode（通过 APP_SHARE_CODE 或直接配置完整的 *_NOTIFY_URL）。
+function defaultNotifyUrl() {
+  const share = String(process.env.APP_SHARE_CODE || '').trim();
+  return `${baseUrl()}/api/pay/wechat/notify${share ? `?sharecode=${encodeURIComponent(share)}` : ''}`;
 }
 
 function config() {
@@ -20,11 +42,10 @@ function config() {
     apiV3Key: process.env.WECHAT_PAY_APIV3_KEY || '',
     platformPublicKey: loadPem(
       'WECHAT_PAY_PLATFORM_PUBLIC_KEY',
+      'WECHAT_PAY_PLATFORM_PUBLIC_KEY_PATH',
       'WECHAT_PAY_PLATFORM_CERT_PATH'
     ),
-    notifyUrl:
-      process.env.WECHAT_PAY_NOTIFY_URL ||
-      `${process.env.APP_BASE_URL || 'http://localhost:3000'}/api/pay/wechat/notify`
+    notifyUrl: process.env.WECHAT_PAY_NOTIFY_URL || defaultNotifyUrl()
   };
 }
 
@@ -52,17 +73,23 @@ function buildAuthorization(method, urlPath, bodyString, c) {
   const timestamp = Math.floor(Date.now() / 1000).toString();
   const message = `${method}\n${urlPath}\n${timestamp}\n${nonce}\n${bodyString}\n`;
   const signature = rsaSign(c.privateKey, message);
-  return [
-    'WECHATPAY2-SHA256-RSA2048',
+  // 微信支付 V3 要求各字段以英文逗号分隔
+  return `WECHATPAY2-SHA256-RSA2048 ${[
     `mchid="${c.mchid}"`,
     `nonce_str="${nonce}"`,
     `signature="${signature}"`,
     `timestamp="${timestamp}"`,
     `serial_no="${c.serialNo}"`
-  ].join(' ');
+  ].join(',')}`;
 }
 
-async function createNativeOrder({ orderNo, description, amountCents }) {
+// 微信支付 time_expire 需要 RFC3339 格式，如 2026-12-19T18:30:00+08:00
+function wechatTime(date) {
+  const shifted = new Date(date.getTime() + 8 * 60 * 60 * 1000);
+  return shifted.toISOString().replace(/\.\d{3}Z$/, '+08:00');
+}
+
+async function createNativeOrder({ orderNo, description, amountCents, expiresAt }) {
   if (!isConfigured()) throw new Error('微信支付参数未配置完整');
   const c = config();
   const urlPath = '/v3/pay/transactions/native';
@@ -77,6 +104,9 @@ async function createNativeOrder({ orderNo, description, amountCents }) {
       currency: 'CNY'
     }
   };
+  if (expiresAt instanceof Date && !Number.isNaN(expiresAt.getTime())) {
+    payload.time_expire = wechatTime(expiresAt);
+  }
   const bodyString = JSON.stringify(payload);
   const response = await fetch('https://api.mch.weixin.qq.com/v3/pay/transactions/native', {
     method: 'POST',
@@ -90,7 +120,7 @@ async function createNativeOrder({ orderNo, description, amountCents }) {
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.code_url) {
-    throw new Error(`微信支付下单失败：${data.message || response.status}`);
+    throw new Error(`微信支付下单失败：${data.message || `HTTP ${response.status}`}`);
   }
   return { provider: 'wechat', codeUrl: data.code_url };
 }
@@ -126,11 +156,17 @@ function verifyAndDecryptNotify(req) {
   }
   const envelope = JSON.parse(raw);
   if (!envelope.resource) throw new Error('微信支付回调缺少 resource');
-  return decryptResource(envelope.resource, c.apiV3Key);
+  const data = decryptResource(envelope.resource, c.apiV3Key);
+  if (data.mchid && data.mchid !== c.mchid) throw new Error('微信支付回调商户号不匹配');
+  if (data.appid && data.appid !== c.appid) throw new Error('微信支付回调应用不匹配');
+  return data;
 }
 
 module.exports = {
   isConfigured,
   createNativeOrder,
-  verifyAndDecryptNotify
+  verifyAndDecryptNotify,
+  // 以下仅供测试与诊断
+  config,
+  buildAuthorization
 };

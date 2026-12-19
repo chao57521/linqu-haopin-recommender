@@ -114,7 +114,7 @@
       <div class="pay-qr-frame"><img src="${esc(result.qrDataUrl || '')}" alt="微信支付二维码"></div>
       <p class="pay-tip">请使用微信「扫一扫」完成支付 <strong>${money(ctx.order.total_cents)}</strong></p>
       <div class="pay-status waiting" id="payStatus"><span class="spinner"></span>等待支付结果，支付成功后自动跳转…</div>
-      <p class="pay-note">二维码有效期内请尽快完成支付</p>
+      <p class="pay-note">二维码有效期内请尽快完成支付；手机端可长按识别二维码，或截图后在微信「扫一扫」中从相册识别。</p>
     `);
   }
 

@@ -1,6 +1,7 @@
 'use strict';
 
 require('dotenv').config();
+require('./payment-env').applyLocalPaymentConfig();
 
 const path = require('path');
 const express = require('express');
