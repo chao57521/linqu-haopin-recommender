@@ -8,7 +8,8 @@
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
     "seed": "node server/seed.js",
-    "verify": "node scripts/verify.js"
+    "verify": "node scripts/verify.js",
+    "pay:setup": "node scripts/pay-setup.js"
   },
   "engines": {
     "node": ">=18"

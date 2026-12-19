@@ -96,7 +96,9 @@ docker compose up -d --build
 
 ### 配置方式
 
-两种方式二选一，环境变量 / `.env` 优先于本地配置文件：
+**推荐：用配置向导。** 双击项目根目录的 `配置支付.command`（或执行 `npm run pay:setup`），按屏幕提示逐项粘贴 / 选择文件即可。向导会说明每一项在支付宝、微信后台的哪里找，校验格式，生成 `server/payment-config.js`（`chmod 600`，已在 `.gitignore` 中），写入后可随时重新运行补全，已填项直接回车保持不变；每次运行结束会自动做一遍配置完整性、密钥可用性与签名自检（也可单独执行 `node scripts/pay-setup.js --check`）。
+
+也可以手动配置（环境变量 / `.env` 优先于本地配置文件）：
 
 - **自托管**：复制 `.env.example` 为 `.env` 填写参数。
 - **托管部署 / 不想把密钥放进环境变量**：复制 `server/payment-config.example.js` 为 `server/payment-config.js` 填写同样的键值。`payment-config.js`、`*.pem`、`*.key` 已加入 `.gitignore`，不会提交到 GitHub；服务启动时由 `server/payment-env.js` 读入。
